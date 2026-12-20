@@ -16,6 +16,7 @@ export type ReviewEventType =
     | 'AI_REVIEW_COMPLETED'
     | 'PUBLISHING_STARTED'
     | 'ISSUES_POSTED'
+    | 'COMMENTS_RESOLVED'
     | 'SUMMARY_POSTED'
     | 'CHECK_RUN_UPDATED'
     | 'REVIEW_RETRYING'
