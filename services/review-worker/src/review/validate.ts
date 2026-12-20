@@ -22,27 +22,46 @@ export interface ValidationResult {
 
 export const normalizeCode = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-const tokens = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9_$]+/g) ?? []);
+/** Levenshtein distance, two-row version (lines are short). */
+function editDistance(a: string, b: string): number {
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+        const cur = [i];
+        for (let j = 1; j <= b.length; j++) {
+            cur[j] = Math.min(
+                (prev[j] as number) + 1,
+                (cur[j - 1] as number) + 1,
+                (prev[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1),
+            );
+        }
+        prev = cur;
+    }
+    return prev[b.length] as number;
+}
 
-/** True when `quote` plausibly describes `code` (exact, contained, or mostly the same tokens). */
+/**
+ * True when `quote` is the code on the line: equal ignoring whitespace, a substantial substring of it
+ * (the model quoted part of the line), or nearly identical (≥ 85% similar, for small copy slips).
+ * Deliberately strict: `import { legacy }…` must not match `import { logger }…`.
+ */
 export function quoteMatches(quote: string, code: string): boolean {
-    const q = normalizeCode(quote);
-    const c = normalizeCode(code);
+    const q = quote.replace(/\s+/g, '');
+    const c = code.replace(/\s+/g, '');
     if (!q) return true;
     if (!c) return false;
     if (q === c) return true;
-    const shorter = q.length < c.length ? q : c;
-    const longer = q.length < c.length ? c : q;
-    if (shorter.length >= 8 && longer.includes(shorter)) return true;
-    const a = tokens(q);
-    const b = tokens(c);
-    if (a.size === 0 || b.size === 0) return false;
-    let common = 0;
-    for (const t of a) if (b.has(t)) common++;
-    return common / Math.max(a.size, b.size) >= 0.6;
+    if (q.length >= 8 && c.includes(q)) return true;
+    if (c.length >= 8 && q.includes(c) && c.length / q.length >= 0.6) return true;
+    const longest = Math.max(q.length, c.length);
+    if (Math.abs(q.length - c.length) / longest > 0.15) return false;
+    return 1 - editDistance(q.slice(0, 400), c.slice(0, 400)) / Math.min(longest, 400) >= 0.85;
 }
 
-const cleanPath = (p: string) => p.trim().replace(/^\.\//, '').replace(/^[ab]\//, '');
+const cleanPath = (p: string) =>
+    p
+        .trim()
+        .replace(/^\.\//, '')
+        .replace(/^[ab]\//, '');
 
 export function findFile(path: string, files: DiffFile[]): DiffFile | undefined {
     const wanted = cleanPath(path);
