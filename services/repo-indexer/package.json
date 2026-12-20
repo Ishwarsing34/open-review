@@ -14,9 +14,7 @@
     "license": "ISC",
     "packageManager": "pnpm@10.17.1",
     "devDependencies": {
-        "@types/fs-extra": "^11.0.4",
         "@types/node": "^25.4.0",
-        "ts-node-dev": "^2.0.0",
         "tsx": "^4.21.0",
         "typescript": "^5.9.3"
     },
@@ -27,11 +25,9 @@
         "@repo/db": "workspace:*",
         "@repo/logger": "workspace:*",
         "@repo/queue": "workspace:*",
+        "@repo/redis": "workspace:*",
         "ai": "^6.0.116",
         "dotenv": "^16.4.7",
-        "fs-extra": "^11.3.4",
-        "glob": "^13.0.6",
-        "octokit": "^5.0.5",
-        "simple-git": "^3.32.3"
+        "octokit": "^5.0.5"
     }
 }
