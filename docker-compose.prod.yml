@@ -1,0 +1,88 @@
+# Production-style stack for the backend: API + webhooks, workers, SSE relay, Postgres and Redis.
+# The web dashboard (apps/web) is a Next.js app; deploy it to Vercel or any Node host and point
+# NEXT_PUBLIC_API_URL / NEXT_PUBLIC_STREAMING_URL at the server and streaming service below.
+#
+#   cp .env.example .env    # fill in secrets
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Secrets come from .env (env_file); connection settings for the bundled Postgres and Redis are set here.
+
+x-app: &app
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-env
+    NODE_ENV: production
+    DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/reviewpilot
+    DIRECT_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/reviewpilot
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: reviewpilot
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d reviewpilot']
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 10
+
+  # Applies the Prisma schema, then exits. The services start only after it succeeds.
+  migrate:
+    build: { context: ., args: { APP: '@repo/db', APP_DIR: packages/db } }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/reviewpilot
+      DIRECT_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/reviewpilot
+    command: ['sh', '-c', 'exec node_modules/.bin/prisma db push']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  server:
+    <<: *app
+    build: { context: ., args: { APP: server, APP_DIR: apps/server } }
+    environment:
+      <<: *app-env
+      PORT: '5001'
+    ports: ['5001:5001']
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:5001/health']
+      interval: 15s
+      retries: 5
+
+  review-worker:
+    <<: *app
+    build: { context: ., args: { APP: review-worker, APP_DIR: services/review-worker } }
+
+  repo-indexer:
+    <<: *app
+    build: { context: ., args: { APP: repo-indexer, APP_DIR: services/repo-indexer } }
+
+  streaming-service:
+    <<: *app
+    build: { context: ., args: { APP: '@repo/streaming-service', APP_DIR: services/streaming-service } }
+    environment:
+      <<: *app-env
+      STREAMING_PORT: '5002'
+    ports: ['5002:5002']
+
+volumes:
+  pgdata:
+  redisdata:
