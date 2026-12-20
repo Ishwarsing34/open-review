@@ -1,17 +1,20 @@
 'use client';
 
 import { Bell, Bookmark, ChevronDown, GitBranch, HelpCircle, LogOut, PanelLeft, Search } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useSidebar } from '@/components/ui/sidebar';
 import { authClient } from '@/lib/auth-client';
+import { useSessionUser } from '@/lib/use-session-user';
+import { navItemFor } from './nav-items';
 
 export function Navbar() {
     const { toggleSidebar } = useSidebar();
     const [dropdownOpen, setDropdownOpen] = useState(false);
-    const { data: session } = authClient.useSession();
     const router = useRouter();
-    const user = session?.user;
+    const user = useSessionUser();
+    const page = navItemFor(usePathname());
+    const PageIcon = page?.icon ?? GitBranch;
     return (
         <header
             className="flex items-center justify-between px-4 shrink-0"
@@ -48,10 +51,10 @@ export function Navbar() {
                         border: '1px solid #e4e4e7',
                     }}
                 >
-                    <GitBranch size={12} color="#71717a" />
+                    <PageIcon size={12} color="#71717a" />
                 </div>
                 <span className="text-sm font-medium" style={{ color: '#3f3f46' }}>
-                    Repositories
+                    {page?.label ?? 'ReviewPilot'}
                 </span>
             </div>
 

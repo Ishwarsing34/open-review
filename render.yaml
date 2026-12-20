@@ -1,0 +1,43 @@
+# Render Blueprint: the whole backend as one free web service (see Dockerfile.render).
+# Postgres (Neon) and Redis (Upstash) are external; their URLs and every secret are entered in
+# Render's dashboard when you apply the blueprint (sync: false = never stored in this file).
+services:
+  - type: web
+    name: reviewpilot-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # 512 MB free instance: skip the indexer (reviews run without codebase context). Remove on a larger plan.
+      - key: DISABLED_SERVICES
+        value: repo-indexer
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_BOT_PRIVATE_KEY
+        sync: false
+      - key: GITHUB_BOT_WEBHOOK_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: GOOGLE_GENERATIVE_AI_API_KEY
+        sync: false
+      - key: PINECONE_SECRET_KEY
+        sync: false
+      - key: PINECONE_INDEX
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

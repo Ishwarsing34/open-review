@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, GitBranch, LayoutDashboard, Rocket, Settings, UserCog } from 'lucide-react';
+import { ChevronRight, Rocket } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -13,15 +13,9 @@ import {
     SidebarMenuItem,
     useSidebar,
 } from '@/components/ui/sidebar';
-import { authClient } from '@/lib/auth-client';
+import { useSessionUser } from '@/lib/use-session-user';
 import { cn } from '@/lib/utils';
-
-const navItems = [
-    { icon: GitBranch, label: 'Repositories', route: 'repositories' },
-    { icon: LayoutDashboard, label: 'Dashboard', route: 'dashboard' },
-    { icon: Settings, label: 'Review history', route: 'review-history' },
-    { icon: UserCog, label: 'Account Settings', route: 'settings' },
-];
+import { navItems } from './nav-items';
 
 const lightVars = {
     '--sidebar-background': '0 0% 100%',
@@ -37,8 +31,7 @@ const lightVars = {
 export function Sidebar() {
     const pathname = usePathname();
     const { state } = useSidebar();
-    const { data: session } = authClient.useSession();
-    const user = session?.user;
+    const user = useSessionUser();
 
     return (
         <ShadcnSidebar collapsible="icon" style={lightVars}>
@@ -70,19 +63,6 @@ export function Sidebar() {
                             style={{ color: '#18181b' }}
                         >
                             {user?.name}
-                        </span>
-                    )}
-                    {state === 'expanded' && (
-                        <span
-                            className="shrink-0 font-semibold px-1.5 py-0.5 rounded group-data-[collapsible=icon]:hidden"
-                            style={{
-                                background: '#f4f4f5',
-                                color: '#71717a',
-                                border: '1px solid #e4e4e7',
-                                fontSize: 10,
-                            }}
-                        >
-                            PRO
                         </span>
                     )}
                 </div>

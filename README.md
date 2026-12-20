@@ -242,3 +242,6 @@ docs/                   REDESIGN_PLAN.md (design notes and decision log), archit
 - Per-repository settings in the dashboard (today: `.reviewpilot.yml`)
 - Pluggable model providers (the review interface is provider-agnostic; only Gemini is wired up)
 
+## Credits and license
+
+ReviewPilot is based on **Open Review** by Mihir, licensed under the GNU AGPL-3.0, and modified by Ishwarsingh Girase in 2026: the review pipeline, reliability layer, incremental reviews, indexing and live dashboard were redesigned and rebuilt (see `docs/REDESIGN_PLAN.md`). This project stays under the same license (see [`LICENSE`](LICENSE)). If you run a modified version as a public service, you must make its source code available.
