@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import prisma from '@repo/db';
 import { createPubSub } from '@repo/redis';
 import cors from 'cors';
 import express from 'express';
@@ -15,32 +14,18 @@ interface SSEClient {
     res: express.Response;
 }
 
+// Events are written to the DB by the producers (review-worker, server) before they are published;
+// this service only relays them to connected browsers.
 interface ReviewEventPayload {
     reviewId: string;
+    runId?: string;
+    seq?: number;
     type: string;
     queueName: string;
     stage: string;
     status: 'pending' | 'success' | 'error';
     message: string;
     details?: Record<string, unknown>;
-}
-
-async function saveEventToDb(event: ReviewEventPayload): Promise<void> {
-    try {
-        await prisma.reviewEvent.create({
-            data: {
-                reviewId: event.reviewId,
-                type: event.type,
-                queueName: event.queueName,
-                stage: event.stage,
-                status: event.status,
-                message: event.message,
-                details: event.details ? JSON.stringify(event.details) : null,
-            },
-        });
-    } catch (err) {
-        console.error('Failed to save event to DB:', err);
-    }
 }
 
 const clients = new Map<string, SSEClient>();
@@ -101,12 +86,13 @@ async function startPubSub(): Promise<void> {
 
         try {
             const event: ReviewEventPayload = JSON.parse(message);
-            saveEventToDb(event);
 
             for (const [clientId, client] of clients) {
                 if (client.reviewId === reviewId) {
                     try {
-                        client.res.write(`data: ${JSON.stringify(event)}\n\n`);
+                        // `id:` is the event's seq, so clients can order and deduplicate against saved events.
+                        const id = typeof event.seq === 'number' ? `id: ${event.seq}\n` : '';
+                        client.res.write(`${id}data: ${JSON.stringify(event)}\n\n`);
                     } catch {
                         clients.delete(clientId);
                     }
