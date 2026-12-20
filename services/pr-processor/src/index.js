@@ -1,0 +1,406 @@
+import 'dotenv/config';
+import { createAppAuth } from '@octokit/auth-app';
+import prisma from '@repo/db';
+import { logger } from '@repo/logger';
+import { addJob, createEventPublisher, createQueue, createWorker } from '@repo/queue';
+import { Octokit } from 'octokit';
+const QUEUE_NAME = 'pr-review';
+const COMMENT_QUEUE = 'pr-comment';
+const CONTEXT_QUEUE = 'pr-context';
+const ISSUES_QUEUE = 'pr-issues';
+const prReviewQueue = createQueue(QUEUE_NAME);
+const commentQueue = createQueue(COMMENT_QUEUE);
+const contextQueue = createQueue(CONTEXT_QUEUE);
+let prReviewWorker;
+let commentWorker;
+let issuesWorker;
+const eventPublisher = createEventPublisher();
+const CHECK_NAME = 'AI Code Review';
+async function createCheckRun(owner, repo, commitSha, octokit) {
+    const { data: checkRun } = await octokit.rest.checks.create({
+        owner,
+        repo,
+        name: CHECK_NAME,
+        head_sha: commitSha,
+        status: 'in_progress',
+        output: {
+            title: 'AI Review in Progress',
+            summary: 'Analyzing pull request changes...',
+        },
+    });
+    logger.info({ owner, repo, checkRunId: checkRun.id }, 'Created check run');
+    return checkRun.id;
+}
+async function getBotOctokit(installationId) {
+    const auth = createAppAuth({
+        appId: process.env.GITHUB_APP_ID,
+        privateKey: process.env.GITHUB_BOT_PRIVATE_KEY.replace(/\\n/g, '\n'),
+        installationId,
+    });
+    const { token } = await auth({ type: 'installation' });
+    return new Octokit({ auth: token });
+}
+async function reviewPullRequest(owner, repo, prNumber, octokit) {
+    const { data: pr } = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: prNumber,
+    });
+    logger.info({ prNumber, title: pr.title, author: pr.user?.login }, 'Processing pull request');
+    const { data: diff } = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: prNumber,
+        mediaType: { format: 'diff' },
+    });
+    logger.info({ prNumber }, 'Pull request diff retrieved');
+    return {
+        prTitle: pr.title,
+        prBody: pr.body || '',
+        prUrl: pr.html_url,
+        diff: diff,
+        commitSha: pr.head.sha,
+    };
+}
+async function postComment(owner, repo, prNumber, comment, octokit) {
+    await octokit.rest.issues.createComment({
+        owner,
+        repo,
+        issue_number: prNumber,
+        body: comment,
+    });
+    logger.info({ owner, repo, prNumber }, 'Posted comment to pull request');
+}
+async function postInlineComment(owner, repo, prNumber, commitSha, issue, octokit) {
+    const emoji = issue.severity === 'critical' ? '🔴' : issue.severity === 'warning' ? '🟡' : '🔵';
+    const oldCode = issue.oldCode || 'N/A';
+    const newCode = issue.newCode || 'N/A';
+    const side = issue.oldCode && !issue.newCode ? 'LEFT' : 'RIGHT';
+    const changeDisplay = issue.oldCode && issue.newCode
+        ? `\`${oldCode}\` → \`${newCode}\``
+        : issue.oldCode
+            ? `Removed: \`${oldCode}\``
+            : `Added: \`${newCode}\``;
+    if (!issue.line || issue.line <= 0) {
+        logger.warn({ owner, repo, prNumber, issue }, 'Skipping inline comment: invalid line number');
+        return;
+    }
+    const body = `${emoji} **${issue.severity.toUpperCase()}** at ${issue.file}:${issue.line}\n\n${issue.description}\n\n**Change:** ${changeDisplay}\n\n**Suggestion:** ${issue.suggestion}`;
+    await octokit.rest.pulls.createReviewComment({
+        owner,
+        repo,
+        pull_number: prNumber,
+        commit_id: commitSha,
+        path: issue.file,
+        line: issue.line,
+        side,
+        body,
+    });
+    logger.info({ owner, repo, prNumber, file: issue.file, line: issue.line }, 'Posted inline comment to pull request');
+}
+async function startPrReviewWorker() {
+    prReviewWorker = createWorker(QUEUE_NAME, async (job) => {
+        const { owner, repo, prNumber, userId, installationId, isSynchronize } = job.data;
+        logger.info({ owner, repo, prNumber }, 'Received pr-review event');
+        if (!installationId) {
+            logger.error('No installationId provided in message');
+            return;
+        }
+        let octokit;
+        try {
+            octokit = await getBotOctokit(installationId);
+        }
+        catch (error) {
+            logger.error({
+                installationId,
+                message: error.message,
+                stack: error.stack,
+            }, 'Failed to get bot octokit');
+            return;
+        }
+        try {
+            const repository = await prisma.repository.findFirst({
+                where: { owner, name: repo, userId },
+            });
+            if (repository) {
+                const review = await prisma.review.upsert({
+                    where: {
+                        repositoryId_prNumber: {
+                            repositoryId: repository.id,
+                            prNumber,
+                        },
+                    },
+                    create: {
+                        repositoryId: repository.id,
+                        prNumber,
+                        prTitle: `PR #${prNumber}`,
+                        prUrl: `https://github.com/${owner}/${repo}/pull/${prNumber}`,
+                        review: '',
+                        issues: [],
+                        status: 'pending',
+                    },
+                    update: {
+                        status: 'pending',
+                    },
+                });
+                await eventPublisher.publishStage(review.id, 'REVIEW_STARTED', QUEUE_NAME, 'PR Review', 'success', `Started reviewing PR #${prNumber}`, { owner, repo });
+                const prData = await reviewPullRequest(owner, repo, prNumber, octokit);
+                await prisma.review.update({
+                    where: { id: review.id },
+                    data: {
+                        prTitle: prData.prTitle,
+                        prUrl: prData.prUrl,
+                    },
+                });
+                await eventPublisher.publishStage(review.id, 'PR_DETAILS_FETCHED', QUEUE_NAME, 'Fetch PR Details', 'success', `Fetched PR details: ${prData.prTitle}`, { prTitle: prData.prTitle, commitSha: prData.commitSha });
+                const checkRunId = await createCheckRun(owner, repo, prData.commitSha, octokit);
+                await eventPublisher.publishStage(review.id, 'CHECK_RUN_CREATED', QUEUE_NAME, 'Create Check Run', 'success', `Created GitHub check run`, { checkRunId });
+                const query = `${prData.prTitle}\n${prData.prBody}`;
+                await addJob(contextQueue, 'pr-context', {
+                    query,
+                    repoId: repository.id,
+                    owner,
+                    repo,
+                    prNumber,
+                    userId,
+                    installationId,
+                    diff: prData.diff,
+                    commitSha: prData.commitSha,
+                    checkRunId,
+                    reviewId: review.id,
+                    isSynchronize: !!isSynchronize,
+                }, {
+                    jobId: `pr-context-${owner}-${repo}-${prNumber}-${prData.commitSha}`,
+                });
+                await eventPublisher.publishStage(review.id, 'CONTEXT_RETRIEVAL_STARTED', QUEUE_NAME, 'Queue Context Retrieval', 'success', 'Queued for context retrieval', { queueName: CONTEXT_QUEUE });
+                if (!isSynchronize) {
+                    await addJob(commentQueue, 'pr-comment', {
+                        owner,
+                        repo,
+                        prNumber,
+                        installationId,
+                        comment: `> [!NOTE]
+> Currently processing new changes in this PR. This may take a few minutes, please wait...
+>
+> \`\`\`ascii
+>  ________________________________
+> < Overly attached code reviewer. >
+>  --------------------------------
+>   \\\\
+>     \\\\   (__/)
+>         (•ㅅ•)
+>         /　 づ
+> \`\`\``,
+                    }, {
+                        jobId: `pr-comment-${owner}-${repo}-${prNumber}-${installationId}`,
+                    });
+                    await eventPublisher.publishStage(review.id, 'COMMENT_POSTED', QUEUE_NAME, 'Post Initial Comment', 'success', 'Posted initial processing comment to PR');
+                }
+                logger.info({ owner, repo, prNumber }, 'Sent initial comment message to queue');
+            }
+        }
+        catch (error) {
+            logger.error({ error, owner, repo, prNumber }, 'Failed to review pull request');
+            const repository = await prisma.repository.findFirst({
+                where: { owner, name: repo, userId },
+            });
+            if (repository) {
+                const review = await prisma.review.upsert({
+                    where: {
+                        repositoryId_prNumber: {
+                            repositoryId: repository.id,
+                            prNumber,
+                        },
+                    },
+                    create: {
+                        repositoryId: repository.id,
+                        prNumber,
+                        prTitle: `PR #${prNumber}`,
+                        prUrl: `https://github.com/${owner}/${repo}/pull/${prNumber}`,
+                        review: '',
+                        status: 'failed',
+                    },
+                    update: {
+                        status: 'failed',
+                    },
+                });
+                await eventPublisher.publishStage(review.id, 'REVIEW_FAILED', QUEUE_NAME, 'PR Review', 'error', `Review failed: ${error instanceof Error ? error.message : 'Unknown error'}`, { error: String(error) });
+            }
+        }
+    });
+    logger.info({ queue: QUEUE_NAME }, 'PR review worker started');
+}
+async function startCommentWorker() {
+    commentWorker = createWorker(COMMENT_QUEUE, async (job) => {
+        const { owner, repo, prNumber, installationId, comment } = job.data;
+        logger.info({ owner, repo, prNumber }, 'Processing pr-comment job');
+        if (!installationId) {
+            logger.error('No installationId provided in message');
+            return;
+        }
+        let octokit;
+        try {
+            octokit = await getBotOctokit(installationId);
+        }
+        catch (error) {
+            logger.error({ error, installationId }, 'Failed to get bot octokit');
+            return;
+        }
+        try {
+            await postComment(owner, repo, prNumber, comment, octokit);
+        }
+        catch (error) {
+            logger.error({ error, owner, repo, prNumber }, 'Failed to post comment');
+        }
+    });
+    logger.info({ queue: COMMENT_QUEUE }, 'Comment worker started');
+}
+async function startIssuesWorker() {
+    issuesWorker = createWorker(ISSUES_QUEUE, async (job) => {
+        const { owner, repo, prNumber, installationId, commitSha, issues, summary, isSynchronize } = job.data;
+        logger.info({ owner, repo, prNumber, isSynchronize }, 'Processing pr-issues job');
+        if (!installationId) {
+            logger.error('No installationId provided in message');
+            return;
+        }
+        let octokit;
+        try {
+            octokit = await getBotOctokit(installationId);
+        }
+        catch (error) {
+            logger.error({ error, installationId }, 'Failed to get bot octokit');
+            return;
+        }
+        let botComments = [];
+        try {
+            const { data } = await octokit.rest.pulls.listReviewComments({
+                owner,
+                repo,
+                pull_number: prNumber,
+                per_page: 100,
+            });
+            botComments = data.filter((c) => c.user?.type === 'Bot' && c.body?.includes('**Suggestion:**'));
+        }
+        catch (error) {
+            logger.error({ error, owner, repo, prNumber }, 'Failed to fetch existing review comments');
+        }
+        const resolvedNodeIds = [];
+        const issuesToPost = [];
+        if (isSynchronize) {
+            // Find issues that are no longer present
+            for (const comment of botComments) {
+                const stillExists = issues.some((i) => i.file === comment.path && comment.body.includes(i.description.substring(0, 30)));
+                if (!stillExists && !comment.is_minimized) {
+                    resolvedNodeIds.push(comment.node_id);
+                }
+            }
+            // Find strictly new issues
+            for (const issue of issues) {
+                const alreadyPosted = botComments.some((c) => c.path === issue.file && c.body.includes(issue.description.substring(0, 30)));
+                if (!alreadyPosted) {
+                    issuesToPost.push(issue);
+                }
+            }
+        }
+        else {
+            issuesToPost.push(...issues);
+        }
+        for (const nodeId of resolvedNodeIds) {
+            try {
+                await octokit.graphql(`
+                    mutation($input: MinimizeCommentInput!) {
+                        minimizeComment(input: $input) {
+                            clientMutationId
+                        }
+                    }
+                `, {
+                    input: {
+                        subjectId: nodeId,
+                        classifier: 'RESOLVED',
+                    },
+                });
+                logger.info({ nodeId }, 'Resolved old review comment');
+            }
+            catch (error) {
+                logger.error({ error, nodeId }, 'Failed to resolve comment');
+            }
+        }
+        const failedIssues = [];
+        for (const issue of issuesToPost) {
+            try {
+                await postInlineComment(owner, repo, prNumber, commitSha, issue, octokit);
+            }
+            catch (error) {
+                logger.error({ error, owner, repo, prNumber, issue }, 'Failed to post inline comment');
+                failedIssues.push({ issue, error });
+            }
+        }
+        if (failedIssues.length > 0) {
+            logger.error({ owner, repo, prNumber, failedCount: failedIssues.length }, 'Some inline comments failed to post');
+        }
+        if (summary) {
+            try {
+                const { data: existingComments } = await octokit.rest.issues.listComments({
+                    owner,
+                    repo,
+                    issue_number: prNumber,
+                    per_page: 100,
+                });
+                const hasSummary = existingComments.some((c) => c.user?.type === 'Bot' && c.body?.includes('## Code Review Summary'));
+                if (!hasSummary) {
+                    await postComment(owner, repo, prNumber, summary, octokit);
+                }
+                else {
+                    logger.info({ owner, repo, prNumber }, 'Summary comment already exists, skipping');
+                }
+            }
+            catch (error) {
+                logger.error({ error, owner, repo, prNumber }, 'Failed to post summary comment');
+            }
+        }
+    });
+    logger.info({ queue: ISSUES_QUEUE }, 'Issues worker started');
+}
+async function main() {
+    logger.info('PR Processor service starting...');
+    try {
+        await startPrReviewWorker();
+        await startCommentWorker();
+        await startIssuesWorker();
+    }
+    catch (error) {
+        logger.error({ error }, 'Failed to start PR processor');
+        setTimeout(() => {
+            logger.info('Retrying PR Processor startup...');
+            main().catch((err) => {
+                logger.error({ error: err }, 'Retry failed');
+                process.exit(1);
+            });
+        }, 5000);
+        return;
+    }
+}
+main();
+process.on('SIGTERM', async () => {
+    logger.info('Received SIGTERM, shutting down gracefully...');
+    await prReviewWorker?.close();
+    await commentWorker?.close();
+    await issuesWorker?.close();
+    await prReviewQueue.close();
+    await commentQueue.close();
+    await contextQueue.close();
+    await eventPublisher.close();
+    process.exit(0);
+});
+process.on('SIGINT', async () => {
+    logger.info('Received SIGINT, shutting down gracefully...');
+    await prReviewWorker?.close();
+    await commentWorker?.close();
+    await issuesWorker?.close();
+    await prReviewQueue.close();
+    await commentQueue.close();
+    await contextQueue.close();
+    await eventPublisher.close();
+    process.exit(0);
+});
+//# sourceMappingURL=index.js.map

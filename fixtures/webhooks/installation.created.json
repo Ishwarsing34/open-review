@@ -1,0 +1,60 @@
+{
+  "action": "created",
+  "installation": {
+    "id": 77001122,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzcwMDExMjI=",
+    "client_id": "Iv1.0123456789abcdef",
+    "account": {
+      "login": "reviewpilot-sandbox",
+      "id": 5550001,
+      "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
+      "html_url": "https://github.com/reviewpilot-sandbox",
+      "type": "Organization"
+    },
+    "repository_selection": "selected",
+    "access_tokens_url": "https://api.github.com/app/installations/77001122/access_tokens",
+    "repositories_url": "https://api.github.com/installation/repositories",
+    "html_url": "https://github.com/organizations/reviewpilot-sandbox/settings/installations/77001122",
+    "app_id": 1234567,
+    "app_slug": "reviewpilot",
+    "target_id": 5550001,
+    "target_type": "Organization",
+    "permissions": {
+      "contents": "read",
+      "metadata": "read",
+      "pull_requests": "write",
+      "checks": "write"
+    },
+    "events": [
+      "pull_request",
+      "push"
+    ],
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-01T09:00:00Z",
+    "suspended_at": null
+  },
+  "repositories": [
+    {
+      "id": 900100200,
+      "node_id": "R_kgDOA4dBqA",
+      "name": "demo-app",
+      "full_name": "reviewpilot-sandbox/demo-app",
+      "private": false
+    },
+    {
+      "id": 900100201,
+      "node_id": "R_kgDOA4dBqQ",
+      "name": "docs-site",
+      "full_name": "reviewpilot-sandbox/docs-site",
+      "private": true
+    }
+  ],
+  "requester": null,
+  "sender": {
+    "login": "demo-dev",
+    "id": 5550002,
+    "node_id": "MDQ6VXNlcjU1NTAwMDI=",
+    "html_url": "https://github.com/demo-dev",
+    "type": "User"
+  }
+}

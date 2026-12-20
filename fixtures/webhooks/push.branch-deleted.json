@@ -1,0 +1,60 @@
+{
+  "ref": "refs/heads/feature/add-cart",
+  "before": "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1",
+  "after": "0000000000000000000000000000000000000000",
+  "created": false,
+  "deleted": true,
+  "forced": false,
+  "base_ref": null,
+  "compare": "https://github.com/reviewpilot-sandbox/demo-app/compare/b2c3d4e5f6a7...000000000000",
+  "commits": [],
+  "head_commit": null,
+  "repository": {
+    "id": 900100200,
+    "node_id": "R_kgDOA4dBqA",
+    "name": "demo-app",
+    "full_name": "reviewpilot-sandbox/demo-app",
+    "private": false,
+    "owner": {
+      "login": "reviewpilot-sandbox",
+      "id": 5550001,
+      "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
+      "html_url": "https://github.com/reviewpilot-sandbox",
+      "type": "Organization",
+      "name": "reviewpilot-sandbox",
+      "email": null
+    },
+    "html_url": "https://github.com/reviewpilot-sandbox/demo-app",
+    "description": "Demo storefront app used to test ReviewPilot",
+    "fork": false,
+    "url": "https://api.github.com/repos/reviewpilot-sandbox/demo-app",
+    "created_at": 1736499600,
+    "updated_at": "2026-12-01T10:00:00Z",
+    "pushed_at": 1764583200,
+    "clone_url": "https://github.com/reviewpilot-sandbox/demo-app.git",
+    "default_branch": "main",
+    "language": "TypeScript",
+    "archived": false,
+    "disabled": false,
+    "master_branch": "main"
+  },
+  "pusher": {
+    "name": "demo-dev",
+    "email": "dev@example.com"
+  },
+  "organization": {
+    "login": "reviewpilot-sandbox",
+    "id": 5550001
+  },
+  "installation": {
+    "id": 77001122,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzcwMDExMjI="
+  },
+  "sender": {
+    "login": "demo-dev",
+    "id": 5550002,
+    "node_id": "MDQ6VXNlcjU1NTAwMDI=",
+    "html_url": "https://github.com/demo-dev",
+    "type": "User"
+  }
+}
