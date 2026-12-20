@@ -1,129 +1,123 @@
 {
-  "ref": "refs/heads/main",
-  "before": "0f9e8d7c6b5a49382716f5e4d3c2b1a098765432",
-  "after": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
-  "created": false,
-  "deleted": false,
-  "forced": false,
-  "base_ref": null,
-  "compare": "https://github.com/reviewpilot-sandbox/demo-app/compare/0f9e8d7c6b5a...e5f6a7b8c9d0",
-  "commits": [
-    {
-      "id": "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
-      "tree_id": "3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d",
-      "distinct": true,
-      "message": "Fix cart total rounding",
-      "timestamp": "2026-12-01T10:00:00Z",
-      "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
-      "author": {
-        "name": "Demo Dev",
-        "email": "dev@example.com",
-        "username": "demo-dev"
-      },
-      "committer": {
-        "name": "Demo Dev",
-        "email": "dev@example.com",
-        "username": "demo-dev"
-      },
-      "added": [],
-      "removed": [],
-      "modified": [
-        "src/cart.ts"
-      ]
-    },
-    {
-      "id": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
-      "tree_id": "4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e",
-      "distinct": true,
-      "message": "Add cart tests",
-      "timestamp": "2026-12-01T10:02:00Z",
-      "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
-      "author": {
-        "name": "Demo Dev",
-        "email": "dev@example.com",
-        "username": "demo-dev"
-      },
-      "committer": {
-        "name": "Demo Dev",
-        "email": "dev@example.com",
-        "username": "demo-dev"
-      },
-      "added": [
-        "src/cart.test.ts"
-      ],
-      "removed": [],
-      "modified": []
-    }
-  ],
-  "head_commit": {
-    "id": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
-    "tree_id": "4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e",
-    "distinct": true,
-    "message": "Add cart tests",
-    "timestamp": "2026-12-01T10:02:00Z",
-    "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
-    "author": {
-      "name": "Demo Dev",
-      "email": "dev@example.com",
-      "username": "demo-dev"
-    },
-    "committer": {
-      "name": "Demo Dev",
-      "email": "dev@example.com",
-      "username": "demo-dev"
-    },
-    "added": [
-      "src/cart.test.ts"
+    "ref": "refs/heads/main",
+    "before": "0f9e8d7c6b5a49382716f5e4d3c2b1a098765432",
+    "after": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
+    "created": false,
+    "deleted": false,
+    "forced": false,
+    "base_ref": null,
+    "compare": "https://github.com/reviewpilot-sandbox/demo-app/compare/0f9e8d7c6b5a...e5f6a7b8c9d0",
+    "commits": [
+        {
+            "id": "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
+            "tree_id": "3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d",
+            "distinct": true,
+            "message": "Fix cart total rounding",
+            "timestamp": "2026-12-01T10:00:00Z",
+            "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
+            "author": {
+                "name": "Demo Dev",
+                "email": "dev@example.com",
+                "username": "demo-dev"
+            },
+            "committer": {
+                "name": "Demo Dev",
+                "email": "dev@example.com",
+                "username": "demo-dev"
+            },
+            "added": [],
+            "removed": [],
+            "modified": ["src/cart.ts"]
+        },
+        {
+            "id": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
+            "tree_id": "4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e",
+            "distinct": true,
+            "message": "Add cart tests",
+            "timestamp": "2026-12-01T10:02:00Z",
+            "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
+            "author": {
+                "name": "Demo Dev",
+                "email": "dev@example.com",
+                "username": "demo-dev"
+            },
+            "committer": {
+                "name": "Demo Dev",
+                "email": "dev@example.com",
+                "username": "demo-dev"
+            },
+            "added": ["src/cart.test.ts"],
+            "removed": [],
+            "modified": []
+        }
     ],
-    "removed": [],
-    "modified": []
-  },
-  "repository": {
-    "id": 900100200,
-    "node_id": "R_kgDOA4dBqA",
-    "name": "demo-app",
-    "full_name": "reviewpilot-sandbox/demo-app",
-    "private": false,
-    "owner": {
-      "login": "reviewpilot-sandbox",
-      "id": 5550001,
-      "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
-      "html_url": "https://github.com/reviewpilot-sandbox",
-      "type": "Organization",
-      "name": "reviewpilot-sandbox",
-      "email": null
+    "head_commit": {
+        "id": "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
+        "tree_id": "4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e",
+        "distinct": true,
+        "message": "Add cart tests",
+        "timestamp": "2026-12-01T10:02:00Z",
+        "url": "https://github.com/reviewpilot-sandbox/demo-app/commit/e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
+        "author": {
+            "name": "Demo Dev",
+            "email": "dev@example.com",
+            "username": "demo-dev"
+        },
+        "committer": {
+            "name": "Demo Dev",
+            "email": "dev@example.com",
+            "username": "demo-dev"
+        },
+        "added": ["src/cart.test.ts"],
+        "removed": [],
+        "modified": []
     },
-    "html_url": "https://github.com/reviewpilot-sandbox/demo-app",
-    "description": "Demo storefront app used to test ReviewPilot",
-    "fork": false,
-    "url": "https://api.github.com/repos/reviewpilot-sandbox/demo-app",
-    "created_at": 1736499600,
-    "updated_at": "2026-12-01T10:00:00Z",
-    "pushed_at": 1764583200,
-    "clone_url": "https://github.com/reviewpilot-sandbox/demo-app.git",
-    "default_branch": "main",
-    "language": "TypeScript",
-    "archived": false,
-    "disabled": false,
-    "master_branch": "main"
-  },
-  "pusher": {
-    "name": "demo-dev",
-    "email": "dev@example.com"
-  },
-  "organization": {
-    "login": "reviewpilot-sandbox",
-    "id": 5550001
-  },
-  "installation": {
-    "id": 77001122,
-    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzcwMDExMjI="
-  },
-  "sender": {
-    "login": "demo-dev",
-    "id": 5550002,
-    "node_id": "MDQ6VXNlcjU1NTAwMDI=",
-    "html_url": "https://github.com/demo-dev",
-    "type": "User"
-  }
+    "repository": {
+        "id": 900100200,
+        "node_id": "R_kgDOA4dBqA",
+        "name": "demo-app",
+        "full_name": "reviewpilot-sandbox/demo-app",
+        "private": false,
+        "owner": {
+            "login": "reviewpilot-sandbox",
+            "id": 5550001,
+            "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
+            "html_url": "https://github.com/reviewpilot-sandbox",
+            "type": "Organization",
+            "name": "reviewpilot-sandbox",
+            "email": null
+        },
+        "html_url": "https://github.com/reviewpilot-sandbox/demo-app",
+        "description": "Demo storefront app used to test ReviewPilot",
+        "fork": false,
+        "url": "https://api.github.com/repos/reviewpilot-sandbox/demo-app",
+        "created_at": 1736499600,
+        "updated_at": "2026-12-01T10:00:00Z",
+        "pushed_at": 1764583200,
+        "clone_url": "https://github.com/reviewpilot-sandbox/demo-app.git",
+        "default_branch": "main",
+        "language": "TypeScript",
+        "archived": false,
+        "disabled": false,
+        "master_branch": "main"
+    },
+    "pusher": {
+        "name": "demo-dev",
+        "email": "dev@example.com"
+    },
+    "organization": {
+        "login": "reviewpilot-sandbox",
+        "id": 5550001
+    },
+    "installation": {
+        "id": 77001122,
+        "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzcwMDExMjI="
+    },
+    "sender": {
+        "login": "demo-dev",
+        "id": 5550002,
+        "node_id": "MDQ6VXNlcjU1NTAwMDI=",
+        "html_url": "https://github.com/demo-dev",
+        "type": "User"
+    }
 }

@@ -2,3 +2,6 @@ packages:
   - "apps/*"
   - "services/*"
   - "packages/*"
+  # Retired by the redesign (replaced by services/review-worker); kept on disk until moved to legacy/.
+  - "!services/pr-processor"
+  - "!services/ai-review-worker"

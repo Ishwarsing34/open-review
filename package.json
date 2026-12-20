@@ -1,28 +1,28 @@
 {
-  "name": "ai-code-review-system",
-  "version": "1.0.0",
-  "description": "ReviewPilot: AI-powered pull request reviews for GitHub",
-  "main": "index.js",
-  "private": true,
-  "scripts": {
-    "env:sync": "node scripts/sync-env.mjs",
-    "predev": "node scripts/sync-env.mjs",
-    "dev": "turbo run dev --output-logs=full",
-    "infra": "docker compose up -d",
-    "db:push": "pnpm --filter @repo/db db:push",
-    "build": "turbo run build",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "replay": "node scripts/replay-webhook.mjs"
-  },
-  "keywords": [],
-  "author": "Ishwarsingh Girase",
-  "license": "AGPL-3.0-only",
-  "packageManager": "pnpm@10.17.1",
-  "devDependencies": {
-    "@biomejs/biome": "2.3.13",
-    "turbo": "^2.8.14",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
-  }
+    "name": "ai-code-review-system",
+    "version": "1.0.0",
+    "description": "ReviewPilot: AI-powered pull request reviews for GitHub",
+    "main": "index.js",
+    "private": true,
+    "scripts": {
+        "env:sync": "node scripts/sync-env.mjs",
+        "predev": "node scripts/sync-env.mjs",
+        "dev": "turbo run dev --output-logs=full",
+        "infra": "docker compose up -d",
+        "db:push": "pnpm --filter @repo/db db:push",
+        "build": "turbo run build",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "replay": "node scripts/replay-webhook.mjs"
+    },
+    "keywords": [],
+    "author": "Ishwarsingh Girase",
+    "license": "AGPL-3.0-only",
+    "packageManager": "pnpm@10.17.1",
+    "devDependencies": {
+        "@biomejs/biome": "2.3.13",
+        "turbo": "^2.8.14",
+        "typescript": "^5.9.3",
+        "vitest": "^3.2.7"
+    }
 }
