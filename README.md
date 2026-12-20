@@ -4,6 +4,8 @@
 
 TypeScript monorepo: Express, BullMQ on Redis, Postgres with Prisma, Gemini through the Vercel AI SDK, Pinecone, and a Next.js 16 dashboard.
 
+**Guides:** [Using ReviewPilot](docs/USAGE.md) (for people whose pull requests it reviews) · [Run locally](#run-locally) · [Deploy](#deploy) · [Design log](docs/REDESIGN_PLAN.md)
+
 <!-- Demo: add a GIF or screenshots here (inline comments, the summary, a thread resolving after a fix, the live dashboard). -->
 
 ## What it does
@@ -45,6 +47,8 @@ flowchart LR
 | `services/repo-indexer` | Keeps a Pinecone index of each repository's default branch in sync, embedding only files whose content changed. |
 | `services/streaming-service` | Relays progress events from Redis pub/sub to browsers over Server-Sent Events. Stateless. |
 | `apps/web` | Dashboard: review history, live run timelines, comments, repository management. |
+
+An editable version of the system diagram is in [`docs/architecture.excalidraw`](docs/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com)).
 
 Shared packages: `@repo/db` (Prisma schema and client), `@repo/queue` (queue names, job types, retry classification, event publisher, stream tickets), `@repo/redis` (connections, pub/sub, distributed rate limiter), `@repo/ai` (review prompt and schema, embeddings), `@repo/logger`, `@repo/types`.
 
@@ -174,6 +178,8 @@ pnpm dev
 1. Open http://localhost:3000 and **sign in with GitHub first** (an installation is linked to your account only after you've signed in).
 2. On **Repositories**, click *Add repositories* and install the GitHub App on a test repository. Its default branch is indexed in the background.
 3. Open a pull request. Watch it under **Review History**, then see the review on GitHub. Push a fix and watch the thread resolve.
+
+[docs/USAGE.md](docs/USAGE.md) explains what each part of a review means, how to configure a repository and how to troubleshoot.
 
 To replay a webhook without GitHub: `pnpm replay pull_request.opened` signs `fixtures/webhooks/pull_request.opened.json` and posts it to the local server.
 
