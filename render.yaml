@@ -12,6 +12,9 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # 512 MB free instance: skip the indexer (reviews run without codebase context). Remove on a larger plan.
+      - key: DISABLED_SERVICES
+        value: repo-indexer
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL

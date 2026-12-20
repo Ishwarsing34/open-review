@@ -34,7 +34,15 @@ function shutdown(code) {
     setTimeout(() => process.exit(code), 10_000).unref();
 }
 
-for (const p of processes) {
+// DISABLED_SERVICES=repo-indexer skips a process (e.g. to fit a 512 MB instance; reviews then run without codebase context).
+const disabled = new Set(
+    (process.env.DISABLED_SERVICES ?? '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+);
+
+for (const p of processes.filter((x) => !disabled.has(x.name))) {
     const cwd = path.join(ROOT, p.dir);
     // node --import tsx rather than the tsx launcher: the launcher adds a wrapper process per service.
     // --max-old-space-size keeps each heap small enough that all four fit in 512 MB.
