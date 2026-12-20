@@ -6,7 +6,12 @@ export function compileShader(gl: WebGLRenderingContext, type: number, src: stri
     return s;
 }
 
-export function loadTexture(gl: WebGLRenderingContext, url: string, unit: number, onSize?: (w: number, h: number) => void) {
+export function loadTexture(
+    gl: WebGLRenderingContext,
+    url: string,
+    unit: number,
+    onSize?: (w: number, h: number) => void,
+) {
     const tex = gl.createTexture()!;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -25,7 +30,12 @@ export function loadTexture(gl: WebGLRenderingContext, url: string, unit: number
     img.src = url;
 }
 
-export function coverTransform(texW: number, texH: number, canW: number, canH: number): [number, number, number, number] {
+export function coverTransform(
+    texW: number,
+    texH: number,
+    canW: number,
+    canH: number,
+): [number, number, number, number] {
     const canAspect = canW / canH;
     const texAspect = texW / texH;
 

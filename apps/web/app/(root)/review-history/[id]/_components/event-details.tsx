@@ -1,11 +1,11 @@
 'use client';
 
 import { memo } from 'react';
-import type { ReviewEvent } from '@/lib/use-review-events';
 import { formatMs } from '@/lib/utils';
+import { eventLabel, type ProcessedEvent } from './constants';
 
 type EventDetailsProps = {
-    selectedEvent: ReviewEvent | null;
+    selectedEvent: ProcessedEvent | null;
 };
 
 export const EventDetails = memo(({ selectedEvent }: EventDetailsProps) => {
@@ -24,14 +24,12 @@ export const EventDetails = memo(({ selectedEvent }: EventDetailsProps) => {
             <div className="border-b border-neutral-200 flex flex-col justify-between h-[141px]">
                 <div className="flex flex-col">
                     <div className="px-4 py-2 border-b border-neutral-200">
-                        <p className="text-sm font-medium text-black">{selectedEvent.stage}</p>
+                        <p className="text-sm font-medium text-black">{eventLabel(selectedEvent.type)}</p>
                     </div>
                     <div className="flex flex-wrap py-2 px-4 gap-y-2 gap-x-6 pb-2">
                         <div className="flex flex-col gap-1">
                             <span className="text-xs font-medium text-neutral-600">Duration</span>
-                            <span className="text-black text-sm font-medium">
-                                {formatMs(selectedEvent.durationMs || 0)}
-                            </span>
+                            <span className="text-black text-sm font-medium">{formatMs(selectedEvent.durationMs)}</span>
                         </div>
                         <div className="flex flex-col gap-1">
                             <span className="text-xs font-medium text-neutral-600">Status</span>

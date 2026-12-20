@@ -3,8 +3,8 @@
 import { Bell, Bookmark, ChevronDown, GitBranch, HelpCircle, LogOut, PanelLeft, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { authClient } from '@/lib/auth-client';
 import { useSidebar } from '@/components/ui/sidebar';
+import { authClient } from '@/lib/auth-client';
 
 export function Navbar() {
     const { toggleSidebar } = useSidebar();
