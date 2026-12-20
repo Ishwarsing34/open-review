@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1.7
+#
+# All backend processes in one image, for single-service hosts such as Render's free tier.
+# scripts/start-all.mjs starts the API, the streaming service and both workers, and serves the
+# API and /stream/* on one public port ($PORT). For separate services, use Dockerfile instead.
+
+FROM node:24-alpine AS base
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
+RUN corepack enable
+WORKDIR /app
+
+FROM base AS build
+COPY . .
+RUN pnpm install --frozen-lockfile \
+    --filter "server..." --filter "review-worker..." --filter "repo-indexer..." --filter "@repo/streaming-service..."
+RUN pnpm --filter "server^..." --filter "review-worker^..." --filter "repo-indexer^..." --filter "@repo/streaming-service^..." \
+        run --if-present build \
+    && pnpm --filter server --filter review-worker --filter repo-indexer --filter @repo/streaming-service run --if-present build
+
+FROM base AS runtime
+ENV NODE_ENV=production APP_ROOT=/app
+COPY --from=build --chown=node:node /app /app
+USER node
+EXPOSE 10000
+CMD ["node", "scripts/start-all.mjs"]
