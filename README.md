@@ -1,51 +1,159 @@
 # ReviewPilot
 
-AI-powered pull request reviews for GitHub, built as a TypeScript monorepo.
+**AI code review for GitHub pull requests.** Install the GitHub App on a repository, open a pull request, and ReviewPilot posts a review: inline comments on the exact lines that need attention, a summary that updates in place on every push, and a check run that can block a merge on critical issues. A dashboard shows each review's progress live.
 
-Architecture diagram: [`docs/architecture.excalidraw`](docs/architecture.excalidraw) (open it at [excalidraw.com](https://excalidraw.com) or with the VS Code Excalidraw extension).
+TypeScript monorepo: Express, BullMQ on Redis, Postgres with Prisma, Gemini through the Vercel AI SDK, Pinecone, and a Next.js 16 dashboard.
 
-## Credits and license
+<!-- Demo: add a GIF or screenshots here (inline comments, the summary, a thread resolving after a fix, the live dashboard). -->
 
-ReviewPilot is based on **Open Review** by Mihir, licensed under the GNU AGPL-3.0, and modified by Ishwarsingh Girase in 2026. This project stays under the same license (see [`LICENSE`](LICENSE)). If you run a modified version as a public service, you must make its source code available.
+## What it does
+
+- **Reviews every push.** The first review covers the whole PR. Later pushes review only what changed since the last reviewed commit, falling back to a full review after a force-push or rebase.
+- **Comments land on the right line.** The model sees a numbered diff and must quote the line it cites. A validator places a comment only if that line exists on the right side of the diff and holds the quoted code; otherwise the issue moves to the summary instead of becoming a misplaced comment.
+- **Never repeats itself.** Each comment carries a fingerprint. Retries, webhook redeliveries and re-reviews skip anything already on GitHub.
+- **Keeps threads tidy.** When a push removes the flagged code, its thread is resolved; if the issue comes back, the same thread is reopened instead of a duplicate being posted.
+- **Knows the codebase.** The default branch is indexed into Pinecone, and the review gets related code from the repository as context. Context is time-boxed and optional: indexing problems never block a review.
+- **Configurable per repository** with a `.reviewpilot.yml` (path ignores, review guidance, an off switch), read from the base branch so a PR can't loosen its own review.
+- **Live dashboard:** review history, per-run stage timelines streamed over SSE, comment states (open, resolved, outdated), and repository indexing status with a Re-index button.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    GH[GitHub] -- webhooks --> S[apps/server<br/>webhook receiver + REST API]
+    S -- review jobs --> Q[(Redis<br/>BullMQ queues)]
+    S -- index jobs --> Q
+    Q --> RW[services/review-worker]
+    Q --> RI[services/repo-indexer]
+    RW -- reviews, comments, check runs --> GH
+    RW -- LLM --> AI[Gemini]
+    RW -- context query --> PC[(Pinecone)]
+    RI -- git tree + blobs --> GH
+    RI -- embeddings --> AI
+    RI -- vectors --> PC
+    RW & RI & S --> DB[(Postgres)]
+    RW -- progress events --> PS[(Redis pub/sub)]
+    PS --> SS[services/streaming-service<br/>SSE relay]
+    SS --> W[apps/web<br/>Next.js dashboard]
+    W -- REST --> S
+```
+
+| Process | Responsibility |
+|---|---|
+| `apps/server` | Verifies webhook signatures over the raw body, deduplicates deliveries, records each PR head commit as a review run and queues it. Serves the dashboard's REST API. |
+| `services/review-worker` | Runs a review end to end as a state machine (`queued → fetching → analyzing → publishing → completed`), with retries for transient failures and a sweeper for stuck runs. |
+| `services/repo-indexer` | Keeps a Pinecone index of each repository's default branch in sync, embedding only files whose content changed. |
+| `services/streaming-service` | Relays progress events from Redis pub/sub to browsers over Server-Sent Events. Stateless. |
+| `apps/web` | Dashboard: review history, live run timelines, comments, repository management. |
+
+Shared packages: `@repo/db` (Prisma schema and client), `@repo/queue` (queue names, job types, retry classification, event publisher, stream tickets), `@repo/redis` (connections, pub/sub, distributed rate limiter), `@repo/ai` (review prompt and schema, embeddings), `@repo/logger`, `@repo/types`.
+
+### Life of a pull request
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub
+    participant S as server
+    participant Q as Redis (BullMQ)
+    participant W as review-worker
+    participant L as Gemini
+    participant B as Browser
+
+    GH->>S: pull_request (opened / synchronize)
+    S->>S: verify HMAC, dedupe delivery, upsert Review + ReviewRun(headSha)
+    S->>Q: review job (id = repo-pr-headSha)
+    Q->>W: job
+    W->>GH: create check run (in progress)
+    W->>GH: fetch PR, diff (or compare since last reviewed commit)
+    W->>W: parse diff, filter files, apply .reviewpilot.yml
+    W->>L: numbered diff (+ repo context) → structured issues
+    W->>W: validate lines, fingerprint, skip what is already posted
+    W->>GH: one review with inline comments
+    W->>GH: resolve / reopen threads, update the sticky summary
+    W->>GH: complete check run (failure on critical issues)
+    W-->>B: progress events (DB, then pub/sub → SSE)
+```
+
+## Engineering decisions
+
+**Line numbers have one source of truth.** LLMs are unreliable at counting lines. The diff parser assigns every line its real old/new number, the prompt shows those numbers, and the model must quote the line it means. The validator checks the quote against that line (whitespace-insensitive, with a strict similarity fallback) and snaps to a nearby line when the quote sits a few lines off. Anything that can't be placed goes to the summary's "Other observations", so GitHub never rejects the review for an invalid line.
+
+**Idempotent by construction.** A webhook can be delivered twice, a job can be retried after posting half its comments, and a user can push again mid-review. So: deliveries are deduplicated by GitHub's delivery id; the BullMQ job id is derived from the head commit; each comment's hidden marker holds `sha256(path + normalized code + category)`, and the worker skips markers already on the PR; the summary is found by its own marker and edited, never re-posted. A newer push marks older runs `superseded`, and the worker checks for that between stages.
+
+**Errors are classified, not just caught.** Rate limits, 5xx responses, network failures and schema-invalid model output are retried with exponential backoff, honoring the provider's retry-after (including Gemini's "retry in 21h34m" hint, which only appears in the error text). Permanent failures (closed PR, missing permissions) fail fast. The final failure marks the run, the check run and the dashboard, so nothing stays "in progress" forever; a sweeper catches runs whose worker died.
+
+**Incremental reviews without losing track of old issues.** A push is reviewed against the last *reviewed* commit, not the PR base. A thread is resolved only when its file changed in this push **and** the flagged code no longer exists at the new head. "The model didn't report it again" is not evidence of a fix, because an incremental review never sees untouched code. The check conclusion counts open issues across all pushes.
+
+**Indexing that respects quotas.** Sync diffs the git tree by blob SHA: one tree call, then downloads only changed files. Chunks are embedded in batches of 100 behind a Redis token bucket shared by every process. A file is marked indexed only after its vectors are stored, and failed files are retried individually. Review-time context never waits for quota: if the bucket is empty, the review runs without context and says so.
+
+**Live progress without lost or duplicated events.** Every event is written to Postgres with a global sequence number before it is published. The browser loads saved events and the live stream in either order and merges them by sequence number; each reconnect refetches history to fill gaps. The SSE connection authenticates with a 60-second signed ticket bound to one review, so session tokens never appear in URLs.
+
+## Repository configuration
+
+Add `.reviewpilot.yml` to the default branch (all keys optional):
+
+```yaml
+enabled: true                 # false: no comments; the check run reports "skipped"
+ignore:                       # extra paths to skip (lockfiles, assets and generated code are skipped already)
+  - "docs/**"
+  - "**/*.snap"
+instructions: |               # guidance for every review of this repository
+  We use Result types instead of throwing exceptions.
+path_instructions:            # guidance for matching files only
+  - path: "src/api/**"
+    instructions: "Every handler must validate its input with zod."
+max_files: 50                 # review at most this many files per run
+```
+
+An invalid file falls back to the defaults, and the summary says what was wrong.
+
+## Testing
+
+`pnpm test` runs 100+ Vitest tests from the repository root:
+
+- **Unit:** diff parsing (renames, binaries, CRLF, `\ No newline`), line validation and snapping, fingerprints, batching, summary formatting, retry classification, chunking, sync planning, repository config, stream tickets.
+- **Integration**, against real Postgres and Redis with GitHub, Gemini and Pinecone faked: the full review pipeline (happy path, duplicate jobs, retries until final failure, superseded runs, incremental pushes that resolve and reopen threads, force-push fallback, repository config), indexer sync (incremental, stale chunks, forced embedding failures and retry), the dashboard API (cursor pagination, aggregates, ownership), and the distributed rate limiter.
+
+CI (GitHub Actions) runs Biome, the build, the web type check and lint, and the tests on every pull request, and builds the Docker images.
 
 ## Run locally
 
-**You need:** Node 20+, pnpm 10 (`corepack enable`), Docker Desktop, and accounts for GitHub, Google AI Studio and Pinecone.
+**You need:** Node 24, pnpm 10 (`corepack enable`), Docker Desktop, and accounts for GitHub, Google AI Studio and Pinecone.
 
 ### 1. Install and start infrastructure
 
 ```sh
 pnpm install
-pnpm infra        # Redis :6379, Redis Commander :8081, Postgres :5444 (Docker Desktop must be running)
-pnpm db:push      # create the database tables
+pnpm infra                            # Redis :6379, Redis Commander :8081, Postgres :5444
+cp .env.example .env                  # then fill it in (step 2)
+pnpm --filter @repo/db db:push        # create the database tables
 ```
 
 ### 2. Fill in `.env` at the repo root
 
-Every value marked `[YOU FILL]` needs an outside account. `pnpm dev` copies this file into each app and service folder (`pnpm env:sync` does it on demand).
+`.env.example` lists every variable. `pnpm dev` copies the root `.env` into each app and service (`pnpm env:sync` does it on demand).
 
-- **Pinecone:** create an index named `code-review` with **dimension 1024** and metric **cosine**, then copy your API key.
+- **Pinecone:** create an index with **dimension 1024** and metric **cosine**; put its name in `PINECONE_INDEX`.
 - **Gemini:** create an API key at https://aistudio.google.com/apikey.
-- **GitHub OAuth App** (dashboard sign-in): https://github.com/settings/developers. Set the callback URL to `http://localhost:3000/api/auth/callback/github`.
-- **GitHub App** (the review bot): see step 3.
+- **GitHub OAuth App** (dashboard sign-in): https://github.com/settings/developers, callback URL `http://localhost:3000/api/auth/callback/github`.
+- **GitHub App** (the review bot): step 3.
 
 ### 3. Expose the webhook and create the GitHub App
 
-GitHub can't reach `localhost`, so open a tunnel to the API server (port 5001). Pick one:
+GitHub can't reach `localhost`, so open a tunnel to the API server (port 5001):
 
 ```sh
-npx smee-client --url https://smee.io/<your-channel> --target http://localhost:5001/api/webhooks/github   # webhook URL = https://smee.io/<your-channel>
-# or
-ngrok http 5001      # webhook URL = https://<id>.ngrok-free.app/api/webhooks/github
+npx smee-client --url https://smee.io/<your-channel> --target http://localhost:5001/api/webhooks/github
+# or: ngrok http 5001   → webhook URL https://<id>.ngrok-free.app/api/webhooks/github
 ```
 
 Create the app at https://github.com/settings/apps/new:
 
-- **Webhook URL:** the smee channel URL as-is, or for ngrok `https://<id>.ngrok-free.app/api/webhooks/github`. **Webhook secret:** `GITHUB_BOT_WEBHOOK_SECRET` from `.env`.
+- **Webhook URL:** the smee channel URL, or the ngrok URL above. **Webhook secret:** `GITHUB_BOT_WEBHOOK_SECRET`.
 - **Repository permissions:** Pull requests (read & write), Issues (read & write), Checks (read & write), Contents (read-only), Metadata (read-only).
-- **Subscribe to events:** Pull request, Push, Create (installation events are sent automatically).
+- **Subscribe to events:** Pull request, Push (installation events are sent automatically).
 
-Then put the App ID, the app's URL slug and the generated private key (`.pem` contents) into `.env`.
+Put the App ID, the app's URL slug and the private key (`.pem` contents on one line with `\n`) into `.env`.
 
 ### 4. Start everything
 
@@ -57,251 +165,54 @@ pnpm dev
 |---|---|
 | Web dashboard | http://localhost:3000 |
 | API server | http://localhost:5001/health |
-| Streaming (SSE) | http://localhost:5002 |
+| Streaming (SSE) | http://localhost:5002/health |
+| Queue dashboard (dev only) | http://localhost:5001/admin/queues |
 | Redis Commander | http://localhost:8081 |
 
 ### 5. Try it
 
-1. Open http://localhost:3000 and **sign in with GitHub first**. An installation is linked to your account only if you've already signed in.
-2. On **Repositories**, click *Add repositories* and install your GitHub App on a test repo. The repo is then indexed into Pinecone.
-3. Open a pull request in that repo. The bot posts a "processing" comment, then inline comments and a summary. Follow progress live under **Review History**.
+1. Open http://localhost:3000 and **sign in with GitHub first** (an installation is linked to your account only after you've signed in).
+2. On **Repositories**, click *Add repositories* and install the GitHub App on a test repository. Its default branch is indexed in the background.
+3. Open a pull request. Watch it under **Review History**, then see the review on GitHub. Push a fix and watch the thread resolve.
 
-## Data Flows
+To replay a webhook without GitHub: `pnpm replay pull_request.opened` signs `fixtures/webhooks/pull_request.opened.json` and posts it to the local server.
 
-### 1. When a User Installs the Bot to a Repository
+## Deploy
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant GitHub
-    participant Web as apps/web
-    participant WS as apps/server (webhook route)
-    participant DB as packages/db
-    participant RI as services/repo-indexer
-
-    User->>Web: User initiates GitHub App installation
-    Web->>GitHub: Redirect to GitHub OAuth
-    GitHub->>Web: OAuth callback with installation token
-    Note over Web,GitHub: User selects repositories to install
-
-    GitHub->>WS: Webhook: installation created
-    WS->>DB: Create installation record
-    DB-->>WS: Installation created
-
-    loop For each repository
-        WS->>DB: Upsert repository
-        WS->>DB: Upsert RepositoryBranch (default branch)
-        WS->>DB: Create RepoIndexingJob (status: pending)
-    end
-
-    WS->>RI: Add job to repo-index queue (with branchId, jobId)
-    RI->>DB: Update job status to "processing"
-    RI->>DB: Update branch indexingStatus to "indexing"
-    RI->>GitHub: Fetch repository files
-    RI->>RI: Filter excluded files (package.json, images, binaries, etc.)
-    RI->>RI: Compute file hash (SHA-256)
-    RI->>RI: Chunk large files (500 lines, 50 overlap)
-    RI->>DB: Create/update IndexedFile records
-    RI->>DB: Create FileChunk records with embeddings
-    RI->>RI: Store vectors in Pinecone
-    RI->>DB: Update job status to "completed"
-    RI->>DB: Update branch indexingStatus to "indexed"
-```
-
-### 2. Repository Indexing Flow (Detailed)
-
-```mermaid
-flowchart TD
-    A[Start Indexing Job] --> B{Job already processing?}
-    B -->|Yes| C[Skip - avoid duplicates]
-    B -->|No| D[Update job status: processing]
-    D --> E[Update branch indexingStatus: indexing]
-    E --> F[Fetch files from GitHub]
-    F --> G[Filter excluded files]
-    G --> H{For each file}
-    H --> I{File exists in DB?}
-    I -->|Yes| J{Hash changed?}
-    J -->|No| K[Skip - file unchanged]
-    J -->|Yes| L[Delete old chunks, re-index]
-    I -->|No| M[Create new IndexedFile]
-    M --> N[Chunk file content]
-    N --> O[Generate embeddings]
-    O --> P[Create FileChunk records]
-    P --> Q[Upsert vectors to Pinecone]
-    Q --> R{More files?}
-    R -->|Yes| H
-    R -->|No| S{Any failures?}
-    S -->|Yes| T[Update job status: pending, schedule retry]
-    S -->|No| U[Update job status: completed]
-    U --> V[Update branch indexingStatus: indexed]
-```
-
-### 3. When a User Raises a Pull Request
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant GitHub
-    participant WS as apps/server (webhook route)
-    participant DB as packages/db
-    participant PP as services/pr-processor
-    participant RI as services/repo-indexer
-    participant AIR as services/ai-review-worker
-
-    User->>GitHub: Creates/opens PR
-    GitHub->>WS: Webhook: pull_request opened
-
-    WS->>DB: Find repository
-    DB-->>WS: Repository found
-    WS->>PP: Add job to pr-review queue
-
-    PP->>GitHub: Get PR details & diff
-    PP->>DB: Create review record (status: pending)
-    PP->>RI: Add job to pr-context queue
-    PP->>PP: Add job to pr-comment (initial comment)
-
-    PP->>GitHub: Post "processing" comment
-
-    RI->>RI: Fetch similar code from vector store
-    RI->>AIR: Add job to pr-ai-review queue
-
-    AIR->>AIR: Generate AI code review
-    AIR->>DB: Update review record (status: completed)
-    AIR->>PP: Add job to pr-issues queue
-    AIR->>PP: Add job to pr-comment (summary)
-
-    PP->>GitHub: Post inline comments for each issue
-    PP->>GitHub: Post summary comment
-```
-
-## Indexing Features
-
-### File Filtering
-
-The repo-indexer automatically excludes:
-
-- **Package files**: `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`
-- **Binary assets**: Images (`.png`, `.jpg`, `.gif`, `.svg`, `.webp`), Videos, PDFs
-- **Build artifacts**: `node_modules`, `dist`, `build`, `.next`, `.nuxt`
-- **Minified files**: `.min.js`, `.min.css`, `.map`
-- **System files**: `.DS_Store`, `Thumbs.db`
-
-### Chunking Strategy
-
-- **Chunk size**: 500 lines
-- **Overlap**: 50 lines (for context continuity)
-- Each chunk gets its own embedding stored in `FileChunk` table
-
-### Retry Mechanism
-
-- **Retryable errors**: Rate limits, quota exceeded
-- **Max retries**: 3
-- **Backoff**: Exponential (60s, 120s, 240s)
-- Failed jobs are marked as `pending` and retried automatically
-
-### Diff-Based Indexing (Production Optimization)
-
-The system uses intelligent diff-based indexing to avoid full re-indexing:
-
-**Branch Create Event:**
-
-- If base branch is indexed → mark new branch as indexed (no job)
-- If base branch not indexed → trigger full indexing
-
-**Push Event:**
-
-- Compare `before` (old commit SHA) vs `after` (new commit SHA)
-- If identical → skip indexing
-- If different → create diff-based job with baseCommitSha + headCommitSha
-
-**Worker Logic:**
-
-- Uses GitHub Compare API: `GET /repos/{owner}/{repo}/compare/{base}...{head}`
-- Only fetch changed files (added, modified, removed)
-- Skip unchanged files via hash comparison
-- Delete removed files from index
-
-**Edge Cases Handled:**
-
-- Force push → fallback to full indexing
-- First commit (no base) → fallback to full indexing
-- Large diff (500+ files) → fallback to full indexing
-
-## What's inside?
-
-### Apps and Packages
-
-- `apps/web`: a [Next.js](https://nextjs.org/) app
-- `apps/server`: a Node.js API server
-- `packages/ai`: AI utilities shared across services
-- `packages/db`: Prisma database client
-- `packages/kafka`: Kafka utilities
-- `packages/logger`: logging utility shared across services
-- `packages/redis`: Redis client
-- `packages/types`: shared TypeScript types
-- `services/ai-review-worker`: AI review worker service
-- `services/pr-processor`: PR processor and GitHub comment service
-- `services/repo-indexer`: Repository indexing service
-- `services/streaming-service`: SSE service for live review progress
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [Biome](https://biomejs.dev/) for linting and formatting (ESLint in `apps/web`)
-- [Turborepo](https://turbo.build/) for build orchestration
-
-### Build
-
-To build all apps and packages, run the following command:
+The backend ships as Docker images built from one `Dockerfile` (`--build-arg APP=<workspace>`). `docker-compose.prod.yml` runs the API server, both workers, the streaming service, Postgres and Redis, and applies the database schema before the services start:
 
 ```sh
-pnpm build
+cp .env.example .env      # fill in secrets
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-### Develop
+Deploy `apps/web` to Vercel (or any Node host) and point `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_STREAMING_URL` at the server (5001) and streaming service (5002). Set the GitHub App's webhook URL to `https://<server>/api/webhooks/github`.
 
-To develop all apps and packages, run the following command:
+## Project structure
 
-```sh
-pnpm dev
+```
+apps/
+  server/               Express: webhooks (modules/webhook), dashboard API (modules/review, modules/github)
+  web/                  Next.js 16 dashboard
+services/
+  review-worker/        diff/ (parse, render, filter) · review/ (validate, scope, lifecycle, config)
+                        publish/ (GitHub API, comment formatting) · pipeline/ (run-review state machine)
+  repo-indexer/         sync/ (tree diff, chunking, embeddings, Pinecone)
+  streaming-service/    SSE relay
+packages/               db · queue · redis · ai · logger · types
+fixtures/               webhook payloads and diffs for tests and replay
+docs/                   REDESIGN_PLAN.md (design notes and decision log), architecture diagram
 ```
 
-You can develop a specific package by using a filter:
+`docs/REDESIGN_PLAN.md` records how the pipeline was rebuilt, phase by phase, with the reasoning behind each decision and every deviation from the original plan.
 
-```sh
-pnpm dev --filter=web
-pnpm dev --filter=ai-review-worker
-```
+## Roadmap
 
-## Roadmap - Feature Parity with CodeRabbit
+- Chat: answer follow-up questions in review threads
+- Suggested fixes as GitHub suggestion blocks that can be applied with one click
+- Per-repository settings in the dashboard (today: `.reviewpilot.yml`)
+- Pluggable model providers (the review interface is provider-agnostic; only Gemini is wired up)
 
-### Already Implemented ✅
+## Credits and license
 
-- PR webhook handling
-- Repository indexing with Pinecone vector store
-- AI code review generation (Gemini)
-- Inline comments + summary with walkthrough, sequence diagrams, poem
-- GitHub Check Run integration
-- Real-time streaming (SSE)
-- Dashboard with review history
-- Repository management page
-
-### Todo List - Missing Features
-
-- [ ] **Chat/Conversation** - Chat interface for follow-up questions about code
-- [x] **Auto-PR description** - Automatically generate PR descriptions
-- [ ] **Custom review rules** - Configurable rules (security, performance, best practices)
-- [ ] **Accept/Reject UI** - Dashboard to accept AI suggestions directly
-- [ ] **Security-specific scanning** - Dedicated vulnerability detection
-- [ ] **Test generation** - Suggest or generate tests
-- [ ] **Code explanation** - Ask for explanations of specific code sections
-- [ ] **Review automation rules** - Configure when to auto-review (labels, paths, authors)
-- [ ] **Team/Organization management** - Multi-tenant support
-- [ ] **Billing/Subscription** - Monetization features
-- [ ] **API for external access** - Programmatic integrations
-- [x] **Review analytics** - Statistics on review patterns
-- [ ] **File deep-dive view** - Detailed per-file review UI in dashboard
-- [ ] **Commit-level analysis** - Analyze individual commits (beyond just PRs)
-- [ ] **Notification preferences** - Granular alert settings
+ReviewPilot is based on **Open Review** by Mihir, licensed under the GNU AGPL-3.0, and modified by Ishwarsingh Girase in 2026: the review pipeline, reliability layer, incremental reviews, indexing and live dashboard were redesigned and rebuilt (see `docs/REDESIGN_PLAN.md`). This project stays under the same license (see [`LICENSE`](LICENSE)). If you run a modified version as a public service, you must make its source code available.
