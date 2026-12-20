@@ -7,14 +7,7 @@
     },
     "files": {
         "ignoreUnknown": true,
-        "includes": [
-            "**",
-            "!**/generated",
-            "!legacy",
-            "!services/pr-processor",
-            "!services/ai-review-worker",
-            "!**/*.excalidraw"
-        ]
+        "includes": ["**", "!**/generated", "!legacy", "!**/*.excalidraw"]
     },
     "formatter": {
         "enabled": true,

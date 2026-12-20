@@ -15,5 +15,3 @@ fixtures
 coverage
 packages/db/src/generated
 apps/web
-services/pr-processor
-services/ai-review-worker
