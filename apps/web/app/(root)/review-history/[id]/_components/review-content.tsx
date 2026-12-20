@@ -363,7 +363,7 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
                             <p className="font-medium text-neutral-900 mb-1">{comment.title}</p>
                             <div className="text-neutral-700">
                                 <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                                    {comment.body}
+                                    {stripMarkers(comment.body)}
                                 </ReactMarkdown>
                             </div>
                             {comment.url && (
@@ -386,9 +386,12 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
     );
 };
 
+/** Removes hidden HTML comments (summary and fingerprint markers) that GitHub hides but markdown shows. */
+const stripMarkers = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').trim();
+
 const PReviewAndComments = ({ review }: PReviewAndCommentsProps) => {
     if (!review) return null;
-    const summary = review.summary || 'No review available';
+    const summary = stripMarkers(review.summary ?? '') || 'No review available';
 
     return (
         <div className="">
