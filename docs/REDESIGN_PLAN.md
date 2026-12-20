@@ -4,6 +4,44 @@
 
 Everything in this plan is judged against that goal. Features that don't serve it (poems, sequence diagrams, analytics) are optional and come last.
 
+## Progress
+
+| Phase | Status | Notes |
+|---|---|---|
+| 0. Safety net | ✅ Done (2026-12-20) | Vitest runs from the root only (`pnpm test`); workspaces have no `test` script. Also fixed `apps/server`'s recursive `turbo run build` script and stopped `@repo/redis` logging its connection URL. |
+| 1. End-to-end PR review | ✅ Code done, unit + integration tested | **Still to verify on a real repository** (A1/A2 "done when"). `services/pr-processor` and `services/ai-review-worker` are retired but still on disk (a running `pnpm dev` locked them); move them out of the workspace (see the last bullet below). |
+| 2. Reliability and idempotency | ✅ Done | Sweeper runs as a BullMQ job scheduler (`review-sweeper`), so only one instance sweeps. |
+| 3. Incremental reviews | ✅ Done (2026-12-20) | Integration test covers the "done when" scenario (push 2 fixes one issue and adds one). Needs the GitHub App permission **Contents: read** to check whether flagged code is gone. |
+| 4. Indexing and context | ✅ Done (2026-12-20) | Integration-tested against the dev DB with fakes (incremental sync, stale-chunk removal, forced embedding failure + retry). **Re-index once**: old vectors sit in Pinecone's default namespace with chunk text in metadata; new ones go to one namespace per repo. The old default-namespace vectors can be deleted from the Pinecone console. |
+| 5. Dashboard and streaming | ✅ Code done (2026-12-20) | API integration-tested against the dev DB; stream-ticket auth smoke-tested against the running streaming service. **The pages have not been checked in a browser yet** ("done when" needs a live review watched in the dashboard). |
+| 6. Hardening, performance and delivery | ✅ Code done (2026-12-20) | CI steps pass locally (Biome, build, web type check and lint, 107 tests); the review-worker image was built and booted locally. CI itself has not run on GitHub yet, and `docker compose -f docker-compose.prod.yml up` has not been run end to end. Optional features: `.reviewpilot.yml` (enable, ignore, instructions, path instructions, max files); the PR description block and sequence diagram were not built. |
+
+Deviations from the plan, and why:
+- **Job id** is `review-{repoId}-{pr}-{sha}`, not `review:…`: BullMQ throws on `:` in custom ids.
+- **`quote` field** added to the issue schema: the model copies the cited line, and validation only keeps a comment where that code actually is (snapping across the file, not only the hunk, when the quote matches). Matching is whitespace-insensitive plus ≥ 85% character similarity; a looser token match let `import { legacy }` match `import { logger }`.
+- **"Already posted" comes from GitHub**, not only the DB: before posting, the worker reads the fingerprint markers of the bot's existing review comments (all pages). A crash between posting and saving can't cause duplicates.
+- **`Output.object` instead of `generateObject`**: AI SDK v6 deprecates `generateObject`.
+- **Legacy mirrors**: `Review.review` / `Review.issues` are still written so the current dashboard keeps working until Phase 5. `Review.status` keeps the legacy values (`pending | completed | failed`); the detailed state is on `ReviewRun.status`.
+- **`create` webhook events are no longer handled**: branch creation also arrives as a `push` (with `before` = zeros), which now diffs against the default branch.
+- **Event persistence moved in Phase 1** (planned for Phase 5): producers write `ReviewEvent` then publish; the streaming service only relays.
+- **Resolution rule (Phase 3)**: a thread is resolved only when its file changed in the reviewed range **and** the flagged code line (stored in `ReviewComment.code`) no longer exists at the new head. "Fingerprint not reported again" is not enough: an incremental review never sees untouched code, so that rule would resolve real issues. Comments on files that left the PR become `outdated`. A resolved issue that is reported again reopens its thread (`unresolveReviewThread`) instead of posting a duplicate.
+- **The check run reflects the whole PR**: its conclusion counts every open inline issue across pushes plus this run's other observations, so a critical issue from push 1 still fails the check after push 2. Annotations are only this run's (older line numbers may be stale).
+- **Incremental scope is limited to files still in the PR diff**, so merging the base branch into the PR doesn't review unrelated files. The model sees the compare diff; comments are validated against the PR diff (GitHub only accepts lines of the PR diff).
+- **Indexing syncs the branch's git tree (Phase 4)** instead of crawling or comparing: 1 branch call + 1 tree call, then a blob download only for files whose blob SHA differs from `IndexedFile.hash`. Renames and deletions fall out of the tree diff, so there is no separate compare path. First index of N files still costs about N blob calls (the plan's "3 calls per 100 files" would need the tarball endpoint; possible later), but every later sync downloads and embeds only changed files.
+- **Only the default branch is indexed.** Indexing every feature branch would re-embed the whole repository per branch; reviews take context from the default branch (the code the PR merges into). Pushes to other branches are ignored by the indexer.
+- **Pinecone: one namespace per repository**, vector id `<IndexedFile.id>#<chunkIndex>`. Deleting a file's vectors lists by id prefix (works on serverless, no metadata-filter delete needed); removing a repo or uninstalling the app queues a `purge` job that deletes the namespace.
+- **Indexer authenticates as the GitHub App installation** (falls back to the owner's OAuth token for old jobs). One sync per branch at a time (Redis lock; a second job waits). Review-time context never waits for quota: if the shared embedding bucket is empty, the review runs without context.
+- **Fixed on the way:** `connectRepository` queued index jobs without `branchId`/`jobId`, which crashed the old indexer.
+- **Stream tickets (Phase 5)** are stateless HMAC tokens signed with `BETTER_AUTH_SECRET` (`packages/queue/src/stream-ticket.ts`), bound to one review, so the streaming service verifies them without a DB lookup. The plan's endpoint is `POST /api/stream-ticket` with `{ reviewId }` in the body.
+- **Dashboard reads (Phase 5):** history is cursor-paginated by review id (newest first, `?repo`/`?status` filters); list items carry the latest run and open-issue counts by severity instead of summaries. Detail returns runs and comment states; summary comes from the latest run.
+- **Fixed on the way (Phase 5):** `GET /api/review/:id` spread raw rows containing `BigInt` GitHub ids into the response, which `JSON.stringify` cannot serialize, so it failed for any review with a posted summary. Responses now use explicit shapes.
+- **Re-index guard:** refused (409) while a job for the branch is pending/processing and was touched in the last 2 hours or waits for a quota reset; older stuck jobs don't block it.
+- **Phase 6 delivery:** one root `Dockerfile` for every backend workspace (`--build-arg APP`), running under `tsx` because `@repo/ai` and `@repo/db` ship TypeScript source; images are ~1 GB because dev dependencies stay installed (a `pnpm deploy`-based slim image is possible later). `docker-compose.prod.yml` runs a one-shot `prisma db push` before the apps. The web app is not containerized (deploy it to Vercel).
+- **Redis configuration unified (Phase 6):** `@repo/queue` forced TLS whenever `REDIS_URL` was set and passed it to BullMQ as an unsupported `url` option (so BullMQ silently used localhost), while `@repo/redis` ignored `REDIS_HOST`; both disabled TLS certificate checks. Now `redisConnectionOptions()` in `@repo/redis` serves every client, TLS only for `rediss://`, certificates verified unless `REDIS_TLS_INSECURE=true`.
+- **`.reviewpilot.yml` is read from the base commit**, not the PR head, so a PR cannot disable or loosen its own review.
+- **Biome scoped and enforced:** generated code, `legacy/` and the retired services are excluded; the rest was formatted once so `biome ci` passes in CI. Retired services are excluded from the pnpm workspace until their folders are moved.
+- **To do:** with `pnpm dev` stopped, move `services/pr-processor` and `services/ai-review-worker` to `legacy/` (outside the workspace globs, so builds skip them), and delete them after a real-repo check. Until then, `pnpm build` fails on `ai-review-worker` because it uses the removed `generateCodeReview`.
+
 ---
 
 ## 1. Definition of done
@@ -172,12 +210,12 @@ Each phase ends with something demonstrable and checked against the acceptance c
 ### Phase 0: Safety net (about 1 day)
 **Goal:** be able to change code without guessing.
 
-- [ ] Add **Vitest** at the root (`pnpm test`) with a `test` script in each workspace (replacing the npm placeholder scripts).
-- [ ] Add `fixtures/`: real recorded webhook payloads (`pull_request.opened`, `.synchronize`, `installation.created`, `push`) and sample diffs (additions only, deletions, renames, multi-hunk, binary file, very large file).
-- [ ] Add `scripts/replay-webhook.mjs`, which signs a fixture with `GITHUB_BOT_WEBHOOK_SECRET` and POSTs it to `localhost:5001`, for repeatable local end-to-end tests without opening real PRs.
-- [ ] Remove dead code: `packages/kafka` (unused) and the unused `createWebhook` helper with its `GITHUB_WEBHOOK_SECRET`/`PUBLIC_URL` settings.
-- [ ] Fix the `packages/db/src/index.ts` import extension so `pnpm build` passes for all services.
-- [ ] Stop logging payloads: remove `logger.info({ body: req.body })` and `logger.info({ reviewMessage })`, and log ids only.
+- [x] Add **Vitest** at the root (`pnpm test`) with a `test` script in each workspace (replacing the npm placeholder scripts).
+- [x] Add `fixtures/`: real recorded webhook payloads (`pull_request.opened`, `.synchronize`, `installation.created`, `push`) and sample diffs (additions only, deletions, renames, multi-hunk, binary file, very large file).
+- [x] Add `scripts/replay-webhook.mjs`, which signs a fixture with `GITHUB_BOT_WEBHOOK_SECRET` and POSTs it to `localhost:5001`, for repeatable local end-to-end tests without opening real PRs.
+- [x] Remove dead code: `packages/kafka` (unused) and the unused `createWebhook` helper with its `GITHUB_WEBHOOK_SECRET`/`PUBLIC_URL` settings.
+- [x] Fix the `packages/db/src/index.ts` import extension so `pnpm build` passes for all services.
+- [x] Stop logging payloads: remove `logger.info({ body: req.body })` and `logger.info({ reviewMessage })`, and log ids only.
 
 **Done when:** `pnpm build` and `pnpm test` pass, and replaying a fixture reaches the server.
 
@@ -185,18 +223,18 @@ Each phase ends with something demonstrable and checked against the acceptance c
 **Goal:** criteria A1, A2 and A8 on a fresh PR.
 
 **1.1 Webhook ingress** (`apps/server/src/modules/webhook/`)
-- [ ] Mount the webhook route with `express.raw({ type: 'application/json' })` and verify the HMAC on the **raw bytes**. Compare lengths before `timingSafeEqual`.
-- [ ] **Fail closed**: refuse to start, or return 500 with a clear log line, if `GITHUB_BOT_WEBHOOK_SECRET` is missing.
-- [ ] Insert a `WebhookDelivery` row (on conflict, do nothing). If it already exists, return 200 without doing anything.
-- [ ] Handle `pull_request` actions `opened`, `reopened`, `ready_for_review` and `synchronize`. Skip draft PRs (configurable).
-- [ ] Respond `202` immediately and do all heavy work in the worker.
-- [ ] Fix the installation handler: use `installation.id` (currently `installation.installationId`, which is undefined).
-- [ ] Split handlers into `handlers/installation.ts`, `handlers/pull-request.ts` and `handlers/push.ts`.
+- [x] Mount the webhook route with `express.raw({ type: 'application/json' })` and verify the HMAC on the **raw bytes**. Compare lengths before `timingSafeEqual`.
+- [x] **Fail closed**: refuse to start, or return 500 with a clear log line, if `GITHUB_BOT_WEBHOOK_SECRET` is missing.
+- [x] Insert a `WebhookDelivery` row (on conflict, do nothing). If it already exists, return 200 without doing anything.
+- [x] Handle `pull_request` actions `opened`, `reopened`, `ready_for_review` and `synchronize`. Skip draft PRs (configurable).
+- [x] Respond `202` immediately and do all heavy work in the worker.
+- [x] Fix the installation handler: use `installation.id` (currently `installation.installationId`, which is undefined).
+- [x] Split handlers into `handlers/installation.ts`, `handlers/pull-request.ts` and `handlers/push.ts`.
 
 **1.2 New `services/review-worker`** (replaces `pr-processor` and `ai-review-worker`)
-- [ ] `github/app-client.ts`: installation-token cache (tokens last 1 hour; refresh at 50 minutes) using `@octokit/auth-app`'s built-in cache.
-- [ ] `pipeline/run-review.ts`: the state machine. Each step updates `ReviewRun.status` and emits an event. A `try/finally` **always** finalizes the check run.
-- [ ] Steps:
+- [x] `github/app-client.ts`: installation-token cache (tokens last 1 hour; refresh at 50 minutes) using `@octokit/auth-app`'s built-in cache.
+- [x] `pipeline/run-review.ts`: the state machine. Each step updates `ReviewRun.status` and emits an event. A `try/finally` **always** finalizes the check run.
+- [x] Steps:
   1. `fetch`: PR metadata and diff (`application/vnd.github.v3.diff`). Abort with `superseded` if the PR head has moved past this run's SHA.
   2. `parse`: `diff/parse.ts` turns the diff into `{ path, status, hunks: [{ lines: [{ type, oldLine, newLine, content }] }] }`, using the `parse-diff` package or a small tested parser.
   3. `filter`: drop lockfiles, generated code, minified files, binary and vendored files, and files over the size limit.
@@ -204,10 +242,10 @@ Each phase ends with something demonstrable and checked against the acceptance c
   5. `analyze`: see 1.3.
   6. `validate`: keep an issue only if `(path, line)` is a commentable line on the RIGHT side of the diff. If the line is off by a few, snap to the nearest commentable line in the same hunk that contains the cited code. Otherwise move the issue to the summary under "Other observations".
   7. `publish`: see 1.4.
-- [ ] Concurrency: one active run per PR, enforced with a BullMQ job id (`review:{repoId}:{pr}:{sha}`) plus a check of the run's status.
+- [x] Concurrency: one active run per PR, enforced with a BullMQ job id (`review:{repoId}:{pr}:{sha}`) plus a check of the run's status.
 
 **1.3 LLM analysis** (`packages/ai`)
-- [ ] Replace free-text JSON with **`generateObject` and a zod schema**:
+- [x] Replace free-text JSON with **`generateObject` and a zod schema**:
   ```ts
   const Issue = z.object({
     path: z.string(), line: z.number().int().positive(),
@@ -218,51 +256,51 @@ Each phase ends with something demonstrable and checked against the acceptance c
   });
   const ReviewOutput = z.object({ summary: z.string(), walkthrough: z.array(z.object({ path: z.string(), change: z.string() })), issues: z.array(Issue) });
   ```
-- [ ] Render the diff for the model **with line numbers**, for example `R  42 | + const x = ...` and `L  17 | - old line`, and instruct the model to cite only `R` line numbers that appear in the diff.
-- [ ] **Token budget**: estimate tokens per file. If the whole diff fits (about 60k tokens), make one call. Otherwise batch files into groups and review them with a concurrency limit (2–3), then merge the results and run one cheap "summary of summaries" call.
-- [ ] Hard limits: skip any single file over 1,500 changed lines and mention it in the summary. Cap the total number of reviewed files at 50 for now.
-- [ ] Remove the contradictory formatting instructions and the poem and sequence diagram (they can come back in Phase 6 as an option).
-- [ ] Make the model and provider configurable (`AI_MODEL`, default `gemini-2.5-flash`) behind one `reviewDiff()` interface, so switching providers is a config change.
-- [ ] Schema failure: retry once with the validation error included in the prompt. If it fails again, **throw**. Never save a fake success.
+- [x] Render the diff for the model **with line numbers**, for example `R  42 | + const x = ...` and `L  17 | - old line`, and instruct the model to cite only `R` line numbers that appear in the diff.
+- [x] **Token budget**: estimate tokens per file. If the whole diff fits (about 60k tokens), make one call. Otherwise batch files into groups and review them with a concurrency limit (2–3), then merge the results and run one cheap "summary of summaries" call.
+- [x] Hard limits: skip any single file over 1,500 changed lines and mention it in the summary. Cap the total number of reviewed files at 50 for now.
+- [x] Remove the contradictory formatting instructions and the poem and sequence diagram (they can come back in Phase 6 as an option).
+- [x] Make the model and provider configurable (`AI_MODEL`, default `gemini-2.5-flash`) behind one `reviewDiff()` interface, so switching providers is a config change.
+- [x] Schema failure: retry once with the validation error included in the prompt. If it fails again, **throw**. Never save a fake success.
 
 **1.4 Publishing to GitHub**
-- [ ] **One** `pulls.createReview({ commit_id: headSha, event: 'COMMENT', comments: [...] })` with all validated inline comments (at most 50; the rest go into the summary).
-- [ ] Sticky summary: find the bot's comment containing `<!-- reviewpilot:summary -->`, then update it or create it. Include the counts, a per-file walkthrough, out-of-diff observations, and "reviewed commit `abc1234`".
-- [ ] Check run: create it `in_progress` at the start, and finish it with:
+- [x] **One** `pulls.createReview({ commit_id: headSha, event: 'COMMENT', comments: [...] })` with all validated inline comments (at most 50; the rest go into the summary).
+- [x] Sticky summary: find the bot's comment containing `<!-- reviewpilot:summary -->`, then update it or create it. Include the counts, a per-file walkthrough, out-of-diff observations, and "reviewed commit `abc1234`".
+- [x] Check run: create it `in_progress` at the start, and finish it with:
   - `failure` if there are critical issues, `neutral` if there are warnings, `success` otherwise.
   - `failure` with title "ReviewPilot could not complete the review" and the reason if the run failed.
   - Annotations only from **validated** lines, at most 50 per request. Send extra annotations in follow-up updates of 50 each.
-- [ ] Drop the PR-description editing. It currently corrupts author text with a greedy pattern. If wanted, restore it later as an opt-in hidden-marker block.
+- [x] Drop the PR-description editing. It currently corrupts author text with a greedy pattern. If wanted, restore it later as an opt-in hidden-marker block.
 
 **1.5 Queue defaults** (`packages/queue`)
-- [ ] Default job options: `attempts: 5`, `backoff: { type: 'exponential', delay: 30_000 }`, `removeOnComplete: { age: 86400 }`, `removeOnFail: { age: 7 * 86400 }`.
-- [ ] Workers **rethrow** errors that can be retried (429, 5xx, network) and wrap permanent ones in `UnrecoverableError` (BullMQ's built-in signal not to retry).
-- [ ] When the final attempt fails, set the run to `failed`, finish the check run as failed and emit `REVIEW_FAILED`.
-- [ ] Export queue names and job payload types from `@repo/queue` (`QUEUES.review`, `QUEUES.index`) instead of string literals in each file.
+- [x] Default job options: `attempts: 5`, `backoff: { type: 'exponential', delay: 30_000 }`, `removeOnComplete: { age: 86400 }`, `removeOnFail: { age: 7 * 86400 }`.
+- [x] Workers **rethrow** errors that can be retried (429, 5xx, network) and wrap permanent ones in `UnrecoverableError` (BullMQ's built-in signal not to retry).
+- [x] When the final attempt fails, set the run to `failed`, finish the check run as failed and emit `REVIEW_FAILED`.
+- [x] Export queue names and job payload types from `@repo/queue` (`QUEUES.review`, `QUEUES.index`) instead of string literals in each file.
 
 **Done when:** replaying `pull_request.opened` against a test repo produces a finished check run, one summary and correctly placed inline comments, and A1, A2 and A8 pass. Unit tests cover the diff parser, line rendering, issue validation and line snapping, the check-run conclusion mapping and webhook signature verification.
 
 ### Phase 2: Reliability and idempotency (about 2 days)
 **Goal:** criteria A4 and A5.
 
-- [ ] New pushes: when `synchronize` arrives, mark any run of the same PR in `queued`/`fetching`/`analyzing` as `superseded`. The worker checks for this between steps and stops early.
-- [ ] Every publish step is idempotent:
+- [x] New pushes: when `synchronize` arrives, mark any run of the same PR in `queued`/`fetching`/`analyzing` as `superseded`. The worker checks for this between steps and stops early.
+- [x] Every publish step is idempotent:
   - Comments are stored in `ReviewComment` before posting (`unique(reviewId, fingerprint)`).
   - On retry, skip fingerprints that already have a `githubCommentId`.
   - The summary is an update by marker, so retries are naturally safe.
-- [ ] Rate-limit handling: on a GitHub `403`/`429` with `retry-after`, delay the job accordingly instead of burning attempts.
-- [ ] A sweeper job every 10 minutes that finishes stuck runs (no update for 30 minutes) as `failed`.
-- [ ] Add **Bull Board** at `/admin/queues` (development only) to inspect jobs.
+- [x] Rate-limit handling: on a GitHub `403`/`429` with `retry-after`, delay the job accordingly instead of burning attempts.
+- [x] A sweeper job every 10 minutes that finishes stuck runs (no update for 30 minutes) as `failed`.
+- [x] Add **Bull Board** at `/admin/queues` (development only) to inspect jobs.
 
 **Done when:** replaying the same webhook 5 times yields one review, and simulated Gemini 429s and GitHub 502s eventually succeed or end in a clear failed state.
 
 ### Phase 3: Incremental reviews and comment lifecycle (about 2–3 days)
 **Goal:** criterion A3.
 
-- [ ] For `synchronize`: set `baseSha` to the last completed run's `headSha`, fetch `repos.compareCommits(baseSha...headSha)` and review only those changes (`kind: 'incremental'`). Fall back to a full review after a force-push (the base isn't an ancestor) or when more than 300 files changed.
-- [ ] Fingerprint = `sha256(path + normalizedCodeLine(s) + category)`, normalized for whitespace and independent of the AI's wording.
-- [ ] After publishing a run, for each `open` `ReviewComment` on a file touched by this run whose fingerprint isn't present anymore, resolve the thread via GraphQL `resolveReviewThread` and set it `resolved`.
-- [ ] The summary comment is updated with cumulative totals and a "changes since last review" section.
+- [x] For `synchronize`: set `baseSha` to the last completed run's `headSha`, fetch `repos.compareCommits(baseSha...headSha)` and review only those changes (`kind: 'incremental'`). Fall back to a full review after a force-push (the base isn't an ancestor) or when more than 300 files changed.
+- [x] Fingerprint = `sha256(path + normalizedCodeLine(s) + category)`, normalized for whitespace and independent of the AI's wording.
+- [x] After publishing a run, for each `open` `ReviewComment` on a file touched by this run whose fingerprint isn't present anymore, resolve the thread via GraphQL `resolveReviewThread` and set it `resolved`.
+- [x] The summary comment is updated with cumulative totals and a "changes since last review" section.
 
 **Done when:** push 1 posts issues, push 2 fixes one and introduces one, the fixed thread gets resolved, one new comment appears, and nothing is duplicated.
 
@@ -270,49 +308,49 @@ Each phase ends with something demonstrable and checked against the acceptance c
 **Goal:** useful context without risk to reviews (A6), and indexing that doesn't burn quota.
 
 **Fetching** (`services/repo-indexer/src/lib/github.ts`)
-- [ ] Replace the recursive `getContent` calls (one API call per directory plus one per file) with `git.getTree({ tree_sha: <branch head>, recursive: true })`, which takes 1 call, then fetch blobs with a concurrency limit of 8. Always pass the **branch ref** (it currently always reads the default branch).
-- [ ] Apply filters before fetching: excluded paths, extensions and sizes (data files are already excluded; keep the 256 KB cap).
-- [ ] Renamed files: delete the old path's records and vectors.
+- [x] Replace the recursive `getContent` calls (one API call per directory plus one per file) with `git.getTree({ tree_sha: <branch head>, recursive: true })`, which takes 1 call, then fetch blobs with a concurrency limit of 8. Always pass the **branch ref** (it currently always reads the default branch).
+- [x] Apply filters before fetching: excluded paths, extensions and sizes (data files are already excluded; keep the 256 KB cap).
+- [x] Renamed files: delete the old path's records and vectors.
 
 **Chunking and embedding** (`embedding.ts`)
-- [ ] Keep blank lines (they're currently dropped, which breaks line numbers). Chunk by about 120 lines with 20 lines of overlap, or by top-level function or class boundaries if practical. Store real `startLine`/`endLine`.
-- [ ] Use `embedMany` with batches of up to 100 and pass `providerOptions.google.outputDimensionality = 1024` and `taskType` (`RETRIEVAL_DOCUMENT` for indexing, `RETRIEVAL_QUERY` for search).
-- [ ] Add a **token-bucket rate limiter** shared through Redis, configurable to the Gemini tier (default 60 requests per minute).
-- [ ] Mark a file `indexed`, with its hash, **only after** its vectors are upserted. On failure set `failed` and **throw** a retryable error so BullMQ retries.
-- [ ] Pinecone metadata: `{ repoId, branch, path, startLine, endLine, chunkId }` only. Keep metadata small, under Pinecone's 40 KB per-record limit; the full chunk text stays in Postgres (`FileChunk.content`) and is loaded by `chunkId` after search.
-- [ ] Before re-indexing a changed file, delete its old vectors by `path` so stale chunks don't linger.
-- [ ] When a repository is removed or the app uninstalled, delete the repo's vectors from Pinecone.
+- [x] Keep blank lines (they're currently dropped, which breaks line numbers). Chunk by about 120 lines with 20 lines of overlap, or by top-level function or class boundaries if practical. Store real `startLine`/`endLine`.
+- [x] Use `embedMany` with batches of up to 100 and pass `providerOptions.google.outputDimensionality = 1024` and `taskType` (`RETRIEVAL_DOCUMENT` for indexing, `RETRIEVAL_QUERY` for search).
+- [x] Add a **token-bucket rate limiter** shared through Redis, configurable to the Gemini tier (default 60 requests per minute).
+- [x] Mark a file `indexed`, with its hash, **only after** its vectors are upserted. On failure set `failed` and **throw** a retryable error so BullMQ retries.
+- [x] Pinecone metadata: `{ repoId, branch, path, startLine, endLine, chunkId }` only. Keep metadata small, under Pinecone's 40 KB per-record limit; the full chunk text stays in Postgres (`FileChunk.content`) and is loaded by `chunkId` after search.
+- [x] Before re-indexing a changed file, delete its old vectors by `path` so stale chunks don't linger.
+- [x] When a repository is removed or the app uninstalled, delete the repo's vectors from Pinecone.
 
 **Retrieval** (used by the review worker)
-- [ ] Build the search query from the **changed code** (hunk contents and symbol names), not the PR title. Use one query per changed file, at most 5 files, top 3 results each, deduplicated, with a total budget of about 8k tokens.
-- [ ] Only use context when the branch's `indexingStatus = indexed`. Otherwise skip it and say so in the summary.
+- [x] Build the search query from the **changed code** (hunk contents and symbol names), not the PR title. Use one query per changed file, at most 5 files, top 3 results each, deduplicated, with a total budget of about 8k tokens.
+- [x] Only use context when the branch's `indexingStatus = indexed`. Otherwise skip it and say so in the summary.
 
 **Done when:** indexing a 300-file repo uses about 3 API calls per 100 files plus batched embeddings, finishes without 429 storms, a forced embedding failure leaves the files `failed` and they're retried, and reviews still complete with indexing turned off.
 
 ### Phase 5: Dashboard and streaming (about 2 days)
 **Goal:** criterion A7.
 
-- [ ] Workers insert `ReviewEvent(runId, seq, ...)` and then `PUBLISH`. The streaming service **only relays** and doesn't write to the DB.
-- [ ] SSE authentication: the web app gets a short-lived (60 s) signed ticket from `POST /api/stream-ticket` and connects with `?ticket=`. Session tokens no longer go in URLs.
-- [ ] `use-review-events.ts`:
+- [x] Workers insert `ReviewEvent(runId, seq, ...)` and then `PUBLISH`. The streaming service **only relays** and doesn't write to the DB.
+- [x] SSE authentication: the web app gets a short-lived (60 s) signed ticket from `POST /api/stream-ticket` and connects with `?ticket=`. Session tokens no longer go in URLs.
+- [x] `use-review-events.ts`:
   - Load saved events, then connect to the stream.
   - Deduplicate by `seq` and **merge** instead of replacing (this fixes the race that loses or duplicates events).
   - Stop reconnecting once the run is in a final state, and use backoff (1 s, 2 s, 4 s … 30 s) otherwise.
-- [ ] On `REVIEW_COMPLETED`/`REVIEW_FAILED`, call `queryClient.invalidateQueries(['review', id])` and `['review-history']`, so the page updates without a refresh.
-- [ ] `GET /api/review/history`: paginate with a cursor and return list fields only, without the full summary text or comments.
-- [ ] `GET /api/review/stats`: compute counts in SQL (`groupBy`) instead of loading every review into memory.
-- [ ] Review detail page: show the run history (one entry per pushed commit) and comments with their open, resolved or outdated state.
-- [ ] Repositories page: show each branch's indexing status and a **Re-index** button (`POST /api/github/repos/:id/reindex`). Make sorting and pagination real.
+- [x] On `REVIEW_COMPLETED`/`REVIEW_FAILED`, call `queryClient.invalidateQueries(['review', id])` and `['review-history']`, so the page updates without a refresh.
+- [x] `GET /api/review/history`: paginate with a cursor and return list fields only, without the full summary text or comments.
+- [x] `GET /api/review/stats`: compute counts in SQL (`groupBy`) instead of loading every review into memory.
+- [x] Review detail page: show the run history (one entry per pushed commit) and comments with their open, resolved or outdated state.
+- [x] Repositories page: show each branch's indexing status and a **Re-index** button (`POST /api/github/repos/:id/reindex`). Make sorting and pagination real.
 
 **Done when:** a review's stages appear live, the page updates on completion, and reloading in the middle of a review shows the same history.
 
 ### Phase 6: Hardening, performance and delivery (about 2–3 days)
-- [ ] Landing page: the hover animation loop in `hooks/useCssFallback.ts` runs `requestAnimationFrame` forever and rewrites a full-screen mask every frame, even when idle. Stop it once the reveal is near 0 and the pointer has left, and restart it on hover.
-- [ ] Remove unused heavy dependencies from `apps/web` (`three`, `@react-three/fiber`, `@react-three/drei` are installed but never imported).
-- [ ] Dockerfiles for `server`, `review-worker`, `repo-indexer` and `streaming-service`, plus a `docker-compose.prod.yml`.
-- [ ] CI (GitHub Actions): install, build, Biome check and tests on every PR.
-- [ ] Optional features, behind per-repo settings: PR description block, sequence diagram, review on draft PRs, path ignore list (`.reviewpilot.yml` in the repo).
-- [ ] Update `README.md`, `CLAUDE.md` and `docs/architecture.excalidraw` to match the new architecture.
+- [x] Landing page: the hover animation loop in `hooks/useCssFallback.ts` runs `requestAnimationFrame` forever and rewrites a full-screen mask every frame, even when idle. Stop it once the reveal is near 0 and the pointer has left, and restart it on hover.
+- [x] Remove unused heavy dependencies from `apps/web` (`three`, `@react-three/fiber`, `@react-three/drei` are installed but never imported).
+- [x] Dockerfiles for `server`, `review-worker`, `repo-indexer` and `streaming-service`, plus a `docker-compose.prod.yml`.
+- [x] CI (GitHub Actions): install, build, Biome check and tests on every PR.
+- [~] Optional features, behind per-repo settings (done: `.reviewpilot.yml` with enable, path ignore list, instructions; not done: PR description block, sequence diagram, per-repo draft reviews): PR description block, sequence diagram, review on draft PRs, path ignore list (`.reviewpilot.yml` in the repo).
+- [x] Update `README.md`, `CLAUDE.md` and `docs/architecture.excalidraw` to match the new architecture.
 
 ---
 

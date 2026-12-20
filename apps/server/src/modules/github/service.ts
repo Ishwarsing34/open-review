@@ -1,12 +1,8 @@
 import prisma from '@repo/db';
-import { addJob, createQueue } from '@repo/queue';
 import { redis } from '@repo/redis';
 import type { GitHubRepository, GitHubStats } from '@repo/types';
 import { Octokit } from 'octokit';
-
-const QUEUE_NAME = 'repo-index';
-
-const repoIndexQueue = createQueue(QUEUE_NAME);
+import { ensureDefaultBranch, queueIndexing } from '../webhook/handlers/indexing.js';
 
 const STATS_CACHE_TTL = 30 * 60;
 const REPOS_CACHE_TTL = 15 * 60;
@@ -54,25 +50,140 @@ export async function connectRepository(userId: string, owner: string, repo: str
         },
     });
 
-    await addJob(repoIndexQueue, 'repo-index', {
-        repoId: repository.id,
-        owner,
-        repo,
-        url: repository.url,
-        userId,
-        installationId: installation.installationId,
-    });
+    const branch = await ensureDefaultBranch(repository.id, repoData.default_branch || 'main');
+    await queueIndexing(repository, branch.id, installation.installationId);
 
     return repository;
 }
 
-export async function getConnectedRepositories(userId: string) {
+export interface ConnectedRepository {
+    id: string;
+    name: string;
+    owner: string;
+    fullName: string;
+    url: string;
+    isPrivate: boolean;
+    defaultBranch: string;
+    createdAt: Date;
+    /** Only the default branch is indexed. */
+    indexing: {
+        branch: string;
+        /** indexing | indexed | failed | null (never indexed) */
+        status: string | null;
+        lastIndexedAt: Date | null;
+        commitSha: string | null;
+        indexedFiles: number;
+        failedFiles: number;
+        /** The newest indexing job: pending | processing | completed | failed */
+        lastJob: { id: string; status: string; error: string | null; createdAt: Date; nextRetryAt: Date | null } | null;
+    } | null;
+}
+
+export async function getConnectedRepositories(userId: string): Promise<ConnectedRepository[]> {
     const repositories = await prisma.repository.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' },
+        select: {
+            id: true,
+            name: true,
+            owner: true,
+            fullName: true,
+            url: true,
+            isPrivate: true,
+            defaultBranch: true,
+            createdAt: true,
+            branches: {
+                where: { isDefault: true },
+                take: 1,
+                select: {
+                    id: true,
+                    name: true,
+                    indexingStatus: true,
+                    lastIndexedAt: true,
+                    latestCommitSha: true,
+                    indexingJobs: {
+                        orderBy: { createdAt: 'desc' },
+                        take: 1,
+                        select: { id: true, status: true, errorMessage: true, createdAt: true, nextRetryAt: true },
+                    },
+                },
+            },
+        },
     });
 
-    return repositories;
+    const branchIds = repositories.flatMap((r) => r.branches.map((b) => b.id));
+    const fileCounts = branchIds.length
+        ? await prisma.indexedFile.groupBy({
+              by: ['branchId', 'status'],
+              where: { branchId: { in: branchIds } },
+              _count: { _all: true },
+          })
+        : [];
+    const count = (branchId: string, status: string) =>
+        fileCounts.find((g) => g.branchId === branchId && g.status === status)?._count._all ?? 0;
+
+    return repositories.map(({ branches, ...repo }) => {
+        const b = branches[0];
+        const job = b?.indexingJobs[0];
+        return {
+            ...repo,
+            indexing: b
+                ? {
+                      branch: b.name,
+                      status: b.indexingStatus,
+                      lastIndexedAt: b.lastIndexedAt,
+                      commitSha: b.latestCommitSha || null,
+                      indexedFiles: count(b.id, 'indexed'),
+                      failedFiles: count(b.id, 'failed'),
+                      lastJob: job
+                          ? {
+                                id: job.id,
+                                status: job.status,
+                                error: job.errorMessage,
+                                createdAt: job.createdAt,
+                                nextRetryAt: job.nextRetryAt,
+                            }
+                          : null,
+                  }
+                : null,
+        };
+    });
+}
+
+export class ReindexError extends Error {
+    constructor(
+        message: string,
+        readonly status: 404 | 409,
+    ) {
+        super(message);
+    }
+}
+
+/**
+ * Queues a sync of the repository's default branch. A sync only embeds files that changed, so this is cheap
+ * when the index is current. Refused while another job for the branch is still pending or running.
+ */
+export async function reindexRepository(userId: string, repositoryId: string) {
+    const repository = await prisma.repository.findFirst({
+        where: { id: repositoryId, userId },
+        include: { installation: { select: { installationId: true } } },
+    });
+    if (!repository) throw new ReindexError('Repository not found', 404);
+
+    const branch = await ensureDefaultBranch(repository.id, repository.defaultBranch || 'main');
+    const active = await prisma.repoIndexingJob.findFirst({
+        where: {
+            branchId: branch.id,
+            status: { in: ['pending', 'processing'] },
+            // A job untouched for 2 hours is abandoned (e.g. queued by older code), unless it waits for a quota reset.
+            OR: [{ updatedAt: { gt: new Date(Date.now() - 2 * 60 * 60 * 1000) } }, { nextRetryAt: { gt: new Date() } }],
+        },
+        orderBy: { createdAt: 'desc' },
+    });
+    if (active) throw new ReindexError('Indexing is already queued or running for this repository', 409);
+
+    const job = await queueIndexing(repository, branch.id, repository.installation.installationId);
+    return { jobId: job.id, branch: branch.name };
 }
 
 export async function getGitHubStats(userId: string): Promise<GitHubStats> {

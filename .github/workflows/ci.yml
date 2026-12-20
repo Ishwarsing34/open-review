@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Integration tests run against real Postgres and Redis (GitHub, the LLM and Pinecone are faked).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ['5444:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5444/postgres
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5444/postgres
+      BETTER_AUTH_SECRET: ci-only-secret
+      TURBO_TELEMETRY_DISABLED: 1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Biome
+        run: pnpm exec biome ci .
+
+      - name: Build (backend and shared packages)
+        run: pnpm turbo run build --filter=!web
+
+      - name: Type-check and lint the web app
+        run: |
+          pnpm --filter web exec tsc --noEmit -p .
+          pnpm --filter web lint
+
+      - name: Apply database schema
+        run: pnpm --filter @repo/db exec prisma db push
+
+      - name: Test
+        run: pnpm test
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: server, dir: apps/server }
+          - { app: review-worker, dir: services/review-worker }
+          - { app: repo-indexer, dir: services/repo-indexer }
+          - { app: '@repo/streaming-service', dir: services/streaming-service }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            APP=${{ matrix.app }}
+            APP_DIR=${{ matrix.dir }}
+          cache-from: type=gha,scope=${{ matrix.dir }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.dir }}

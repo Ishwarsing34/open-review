@@ -1,57 +1,53 @@
 {
-  "zen": "Keep it logically awesome.",
-  "hook_id": 480010020,
-  "hook": {
-    "type": "App",
-    "id": 480010020,
-    "name": "web",
-    "active": true,
-    "events": [
-      "pull_request",
-      "push",
-      "installation"
-    ],
-    "config": {
-      "content_type": "json",
-      "url": "https://example.com/api/webhooks",
-      "insecure_ssl": "0"
+    "zen": "Keep it logically awesome.",
+    "hook_id": 480010020,
+    "hook": {
+        "type": "App",
+        "id": 480010020,
+        "name": "web",
+        "active": true,
+        "events": ["pull_request", "push", "installation"],
+        "config": {
+            "content_type": "json",
+            "url": "https://example.com/api/webhooks",
+            "insecure_ssl": "0"
+        },
+        "updated_at": "2026-12-01T09:00:00Z",
+        "created_at": "2026-12-01T09:00:00Z",
+        "app_id": 1234567,
+        "deliveries_url": "https://api.github.com/app/hook/deliveries"
     },
-    "updated_at": "2026-12-01T09:00:00Z",
-    "created_at": "2026-12-01T09:00:00Z",
-    "app_id": 1234567,
-    "deliveries_url": "https://api.github.com/app/hook/deliveries"
-  },
-  "repository": {
-    "id": 900100200,
-    "node_id": "R_kgDOA4dBqA",
-    "name": "demo-app",
-    "full_name": "reviewpilot-sandbox/demo-app",
-    "private": false,
-    "owner": {
-      "login": "reviewpilot-sandbox",
-      "id": 5550001,
-      "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
-      "html_url": "https://github.com/reviewpilot-sandbox",
-      "type": "Organization"
+    "repository": {
+        "id": 900100200,
+        "node_id": "R_kgDOA4dBqA",
+        "name": "demo-app",
+        "full_name": "reviewpilot-sandbox/demo-app",
+        "private": false,
+        "owner": {
+            "login": "reviewpilot-sandbox",
+            "id": 5550001,
+            "node_id": "MDQ6T3JnYW5pemF0aW9uNTU1MDAwMQ==",
+            "html_url": "https://github.com/reviewpilot-sandbox",
+            "type": "Organization"
+        },
+        "html_url": "https://github.com/reviewpilot-sandbox/demo-app",
+        "description": "Demo storefront app used to test ReviewPilot",
+        "fork": false,
+        "url": "https://api.github.com/repos/reviewpilot-sandbox/demo-app",
+        "created_at": "2025-01-10T09:00:00Z",
+        "updated_at": "2026-12-01T10:00:00Z",
+        "pushed_at": "2026-12-01T10:00:00Z",
+        "clone_url": "https://github.com/reviewpilot-sandbox/demo-app.git",
+        "default_branch": "main",
+        "language": "TypeScript",
+        "archived": false,
+        "disabled": false
     },
-    "html_url": "https://github.com/reviewpilot-sandbox/demo-app",
-    "description": "Demo storefront app used to test ReviewPilot",
-    "fork": false,
-    "url": "https://api.github.com/repos/reviewpilot-sandbox/demo-app",
-    "created_at": "2025-01-10T09:00:00Z",
-    "updated_at": "2026-12-01T10:00:00Z",
-    "pushed_at": "2026-12-01T10:00:00Z",
-    "clone_url": "https://github.com/reviewpilot-sandbox/demo-app.git",
-    "default_branch": "main",
-    "language": "TypeScript",
-    "archived": false,
-    "disabled": false
-  },
-  "sender": {
-    "login": "demo-dev",
-    "id": 5550002,
-    "node_id": "MDQ6VXNlcjU1NTAwMDI=",
-    "html_url": "https://github.com/demo-dev",
-    "type": "User"
-  }
+    "sender": {
+        "login": "demo-dev",
+        "id": 5550002,
+        "node_id": "MDQ6VXNlcjU1NTAwMDI=",
+        "html_url": "https://github.com/demo-dev",
+        "type": "User"
+    }
 }

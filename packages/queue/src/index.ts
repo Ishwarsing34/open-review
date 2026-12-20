@@ -1,12 +1,5 @@
-import {
-    type ConnectionOptions,
-    type JobsOptions,
-    type Processor,
-    Queue,
-    UnrecoverableError,
-    Worker,
-    type WorkerOptions,
-} from 'bullmq';
+import { redisConnectionOptions } from '@repo/redis';
+import { type ConnectionOptions, type JobsOptions, type Processor, Queue, Worker, type WorkerOptions } from 'bullmq';
 
 /** Queue names, shared by every producer and consumer. */
 export const QUEUES = {
@@ -34,8 +27,30 @@ export interface ReviewJobData {
     deliveryId?: string;
 }
 
+/** Payload of a job on QUEUES.index. */
+export type IndexJobData =
+    | {
+          kind: 'sync';
+          /** Our Repository.id */
+          repoId: string;
+          branchId: string;
+          /** RepoIndexingJob.id */
+          jobId: string;
+          owner: string;
+          repo: string;
+          /** GitHub's numeric installation id, as a string. */
+          installationId: string;
+          /** Commit that triggered the sync (informational: the worker always syncs the branch head). */
+          headCommitSha?: string;
+      }
+    | {
+          /** Delete every vector of a repository (repository removed or app uninstalled). */
+          kind: 'purge';
+          repoId: string;
+      };
+
 export const reviewJobId = (data: Pick<ReviewJobData, 'repositoryId' | 'prNumber' | 'headSha'>) =>
-    `review:${data.repositoryId}:${data.prNumber}:${data.headSha}`;
+    `review-${data.repositoryId}-${data.prNumber}-${data.headSha}`; // BullMQ forbids ":" in custom ids
 
 /** Default options: retries with exponential backoff, bounded retention. */
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
@@ -45,23 +60,8 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
     removeOnFail: { age: 7 * 24 * 3600 },
 };
 
-const createConnection = (): ConnectionOptions => {
-    const REDIS_URL = process.env.REDIS_URL;
-
-    if (REDIS_URL) {
-        return {
-            url: REDIS_URL,
-            tls: { rejectUnauthorized: false },
-            maxRetriesPerRequest: null,
-        };
-    }
-
-    return {
-        host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379', 10),
-        maxRetriesPerRequest: null,
-    };
-};
+/** BullMQ connection options: the same environment rules as every other Redis client (see @repo/redis). */
+const createConnection = () => redisConnectionOptions();
 
 export const createQueue = (name: string, defaultJobOptions: JobsOptions = DEFAULT_JOB_OPTIONS) => {
     return new Queue(name, {
@@ -94,7 +94,9 @@ export const closeWorker = async (worker: Worker) => {
     await worker.close();
 };
 
-export { Queue, UnrecoverableError, Worker };
 export type { Job, JobsOptions } from 'bullmq';
+export { DelayedError, Queue, UnrecoverableError, Worker } from 'bullmq';
 
+export * from './errors.js';
 export * from './events.js';
+export * from './stream-ticket.js';

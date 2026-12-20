@@ -16,6 +16,16 @@ export async function authorizeReviewAccess(req: AuthenticatedRequest, res: Resp
         return;
     }
 
+    // A ticket is issued for one review after an ownership check; it grants nothing else.
+    if (req.ticketReviewId !== undefined) {
+        if (req.ticketReviewId !== reviewId) {
+            res.status(403).json({ error: 'Forbidden: ticket is for another review' });
+            return;
+        }
+        next();
+        return;
+    }
+
     const review = await prisma.review.findUnique({
         where: { id: reviewId },
         include: {

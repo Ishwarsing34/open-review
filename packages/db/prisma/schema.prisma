@@ -177,12 +177,15 @@ model IndexedFile {
   branchId      String
 
   path          String
+  /// Git blob SHA of the indexed content. Only meaningful when status = indexed.
   hash          String
   size          Int?
   language      String?
 
-  status        String   @default("indexed")
-  lastIndexedAt DateTime
+  /// pending | indexed | failed
+  status        String   @default("pending")
+  error         String?
+  lastIndexedAt DateTime?
 
   repository    Repository       @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   branch        RepositoryBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -200,7 +203,8 @@ model FileChunk {
   fileId    String
 
   content   String
-  embedding Bytes
+  /// Position in the file; the Pinecone vector id is "<fileId>#<chunkIndex>".
+  chunkIndex Int @default(0)
 
   startLine Int
   endLine   Int
@@ -301,10 +305,14 @@ model ReviewComment {
   category        String
   title           String
   body            String   @db.Text
+  /// The code on the commented line when it was last seen; a thread is resolved once this code is gone.
+  code            String   @default("")
   githubCommentId BigInt?
   threadNodeId    String?
   /// open | resolved | outdated
   state           String   @default("open")
+  resolvedAt      DateTime?
+  resolvedInRunId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

@@ -1,18 +1,25 @@
 'use client';
 
-import { Activity, BookMarked, Check, ChevronLeft, ListFilter, Search } from 'lucide-react';
+import { Activity, BookMarked, Check, ChevronLeft, ListFilter, Loader2, Search } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import useMeasure from 'react-use-measure';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useReviewHistory } from '@/lib/review';
+import { isRunActive, useReviewHistory } from '@/lib/review';
 import { Review } from './_components/review';
 
-const ReviewHistoryPage = () => {
-    const { data: reviews, isLoading } = useReviewHistory();
+const ReviewHistory = () => {
+    // Pre-selected when arriving from the Repositories page (?repo=<name>); a user pick overrides it.
+    const urlRepo = useSearchParams().get('repo');
+    const [pickedRepo, setPickedRepo] = useState<string | null | undefined>(undefined);
+    const selectedRepo = pickedRepo === undefined ? urlRepo : pickedRepo;
+    const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useReviewHistory({
+        repo: selectedRepo ?? undefined,
+    });
+    const reviews = useMemo(() => data?.pages.flatMap((p) => p.items), [data]);
     const [searchQuery, setSearchQuery] = useState('');
     const [repoSearchQuery, setRepoSearchQuery] = useState('');
-    const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
     const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
     const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 
@@ -22,13 +29,7 @@ const ReviewHistoryPage = () => {
 
     const [contentRef, { height }] = useMeasure();
 
-    const statuses = ['pending', 'completed', 'failed'];
-
-    // Pre-select a repository when arriving from the Repositories page (?repo=<name>)
-    useEffect(() => {
-        const repo = new URLSearchParams(window.location.search).get('repo');
-        if (repo) setSelectedRepo(repo);
-    }, []);
+    const statuses = ['in progress', 'completed', 'failed', 'superseded'];
 
     useEffect(() => {
         if (!isPopoverOpen) {
@@ -40,14 +41,14 @@ const ReviewHistoryPage = () => {
     }, [isPopoverOpen]);
 
     const uniqueRepositories = useMemo(() => {
-        if (!reviews) return [];
-        const repos = reviews.map((review) => ({
-            display: review.repository.fullName,
-            filterBy: review.repository.name,
-        }));
-        const unique = [...new Map(repos.map((r) => [r.filterBy, r])).values()];
-        return unique;
-    }, [reviews]);
+        const map = new Map<string, { display: string; filterBy: string }>();
+        for (const r of reviews ?? [])
+            map.set(r.repository.name, { display: r.repository.fullName, filterBy: r.repository.name });
+        // Keep the active filter selectable even when it matches nothing yet.
+        if (selectedRepo && !map.has(selectedRepo))
+            map.set(selectedRepo, { display: selectedRepo, filterBy: selectedRepo });
+        return [...map.values()];
+    }, [reviews, selectedRepo]);
 
     const filteredReposInPopover = useMemo(() => {
         return uniqueRepositories.filter((repo) => repo.filterBy.toLowerCase().includes(repoSearchQuery.toLowerCase()));
@@ -62,12 +63,13 @@ const ReviewHistoryPage = () => {
                 review.prTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
                 review.repository.name.toLowerCase().includes(searchQuery.toLowerCase());
 
-            const matchesRepo = selectedRepo === null || review.repository.name === selectedRepo;
-
             const matchesStatus =
-                selectedStatus === null || review.status?.toLowerCase() === selectedStatus.toLowerCase();
+                selectedStatus === null ||
+                (selectedStatus === 'in progress'
+                    ? isRunActive(review.status)
+                    : review.status?.toLowerCase() === selectedStatus.toLowerCase());
 
-            return matchesSearch && matchesRepo && matchesStatus;
+            return matchesSearch && matchesStatus;
         });
 
         if (sortBy === 'name') {
@@ -75,12 +77,15 @@ const ReviewHistoryPage = () => {
         }
 
         return result;
-    }, [reviews, searchQuery, selectedRepo, selectedStatus, sortBy]);
+    }, [reviews, searchQuery, selectedStatus, sortBy]);
 
-    const handleRepoSelect = useCallback((repoName: string) => {
-        setSelectedRepo((prev) => (prev === repoName ? null : repoName));
-        setIsPopoverOpen(false);
-    }, []);
+    const handleRepoSelect = useCallback(
+        (repoName: string) => {
+            setPickedRepo(selectedRepo === repoName ? null : repoName);
+            setIsPopoverOpen(false);
+        },
+        [selectedRepo],
+    );
 
     const handleStatusSelect = useCallback((status: string) => {
         setSelectedStatus((prev) => (prev === status ? null : status));
@@ -315,9 +320,11 @@ const ReviewHistoryPage = () => {
                                                                     className={`w-2 h-2 rounded-full ${
                                                                         status === 'completed'
                                                                             ? 'bg-green-500'
-                                                                            : status === 'pending'
-                                                                              ? 'bg-orange-500'
-                                                                              : 'bg-red-500'
+                                                                            : status === 'in progress'
+                                                                              ? 'bg-amber-500'
+                                                                              : status === 'superseded'
+                                                                                ? 'bg-neutral-400'
+                                                                                : 'bg-red-500'
                                                                     }`}
                                                                 />
                                                                 {status}
@@ -346,15 +353,36 @@ const ReviewHistoryPage = () => {
                         NO_REVIEWS_FOUND
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {filteredReviews.map((review) => (
-                            <Review review={review} key={review.id} />
-                        ))}
-                    </div>
+                    <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {filteredReviews.map((review) => (
+                                <Review review={review} key={review.id} />
+                            ))}
+                        </div>
+                        {hasNextPage && (
+                            <div className="mt-8 flex justify-center">
+                                <button
+                                    type="button"
+                                    onClick={() => fetchNextPage()}
+                                    disabled={isFetchingNextPage}
+                                    className="flex items-center gap-2 border border-neutral-200 bg-white hover:bg-neutral-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors rounded-md px-4 py-2 text-xs font-mono font-medium text-neutral-800"
+                                >
+                                    {isFetchingNextPage && <Loader2 size={14} className="animate-spin" />}
+                                    Load more
+                                </button>
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
         </div>
     );
 };
+
+const ReviewHistoryPage = () => (
+    <Suspense fallback={null}>
+        <ReviewHistory />
+    </Suspense>
+);
 
 export default ReviewHistoryPage;

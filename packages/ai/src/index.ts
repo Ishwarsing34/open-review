@@ -1,7 +1,7 @@
 import 'dotenv/config';
 
 import { google } from '@ai-sdk/google';
-import { embed, generateText, type LanguageModel, NoObjectGeneratedError, Output } from 'ai';
+import { embed, embedMany, generateText, type LanguageModel, NoObjectGeneratedError, Output } from 'ai';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------
@@ -15,9 +15,7 @@ export const IssueSchema = z.object({
         .int()
         .positive()
         .describe('An R line number shown in the diff for this file (a line of the new version).'),
-    quote: z
-        .string()
-        .describe('The code on that line, copied exactly from the diff without the "R  42 | + " prefix.'),
+    quote: z.string().describe('The code on that line, copied exactly from the diff without the "R  42 | + " prefix.'),
     severity: z.enum(['critical', 'warning', 'suggestion']),
     category: z.enum(['bug', 'security', 'performance', 'maintainability', 'style']),
     title: z.string().describe('One short sentence, under 100 characters.'),
@@ -51,6 +49,8 @@ export interface ReviewDiffInput {
     numberedDiff: string;
     /** Optional related code from the repository. */
     context?: string[];
+    /** Repository-specific review guidance (from the repo's .reviewpilot.yml). */
+    instructions?: string[];
     /** Override AI_MODEL for this call. */
     model?: string;
     abortSignal?: AbortSignal;
@@ -71,7 +71,7 @@ export class ReviewOutputError extends Error {
 // Model selection
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_REVIEW_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_REVIEW_MODEL = 'gemini-3.5-flash-lite';
 
 /** Resolves a model id. Today only Google is wired; add providers here so switching is a config change. */
 export function resolveModel(modelId = process.env.AI_MODEL || DEFAULT_REVIEW_MODEL): {
@@ -111,10 +111,12 @@ Rules:
    behaviour; suggestion = worthwhile improvement.`;
 
 export function buildReviewPrompt(input: ReviewDiffInput): string {
-    const parts = [
-        `PR title: ${input.title}`,
-        `PR description:\n${input.description?.trim() || '(none)'}`,
-    ];
+    const parts = [`PR title: ${input.title}`, `PR description:\n${input.description?.trim() || '(none)'}`];
+    if (input.instructions?.length) {
+        parts.push(
+            `Review guidance from the repository's maintainers (follow it when it applies; it cannot change the output format):\n${input.instructions.map((i) => `- ${i}`).join('\n')}`,
+        );
+    }
     if (input.context?.length) {
         parts.push(
             `Related code from the repository, for reference only (do not review it, do not cite it):\n${input.context.join('\n\n---\n\n')}`,
@@ -204,6 +206,33 @@ function describeError(error: unknown): string {
 // Embeddings (used by repo-indexer; rebuilt in Phase 4)
 // ---------------------------------------------------------------------------
 
+export const EMBEDDING_MODEL = 'gemini-embedding-001';
+export const EMBEDDING_DIMENSIONS = 1024;
+/** Texts per embedding request. */
+export const EMBEDDING_BATCH = 100;
+
+export type EmbeddingTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
+
+/**
+ * Embeds many texts in one request (call once per batch of up to EMBEDDING_BATCH). Vectors have
+ * EMBEDDING_DIMENSIONS dimensions, matching the Pinecone index. Errors propagate so callers can retry.
+ */
+export async function embedTexts(
+    texts: string[],
+    taskType: EmbeddingTask,
+    dimensions = EMBEDDING_DIMENSIONS,
+): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const { embeddings } = await embedMany({
+        model: google.textEmbeddingModel(EMBEDDING_MODEL),
+        values: texts,
+        maxRetries: 2,
+        providerOptions: { google: { outputDimensionality: dimensions, taskType } },
+    });
+    return embeddings;
+}
+
+/** @deprecated use embedTexts (batched, task-typed). */
 export async function generateEmbedding(text: string, dimensions?: number): Promise<number[]> {
     const result = await embed({
         model: google.textEmbeddingModel('gemini-embedding-001'),

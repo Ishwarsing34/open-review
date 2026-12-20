@@ -1,17 +1,18 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, Expand } from 'lucide-react';
+import { ArrowDown, Expand, ExternalLink } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useMemo, useState } from 'react';
 import type { Components } from 'react-markdown';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import remarkGfm from 'remark-gfm';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import type { ReviewHistoryItem } from '@/lib/review';
-import { fetchReviewById } from '@/lib/review';
+import { isRunActive, type ReviewCommentItem, type ReviewDetail, type ReviewRunItem, useReview } from '@/lib/review';
 import type { ReviewEvent } from '@/lib/use-review-events';
 import { useReviewEvents } from '@/lib/use-review-events';
+import { formatMs, timeAgo } from '@/lib/utils';
+import type { ProcessedEvent } from './constants';
 import { EventList } from './event-list';
 import { ReviewHeader } from './review-header';
 
@@ -27,52 +28,101 @@ const MemoizedReviewInfo = memo(ReviewInfo);
 const MemoizedEventList = memo(EventList);
 const MemoizedEventDetails = memo(EventDetails);
 
+const runStatusClasses = (status: string) =>
+    isRunActive(status)
+        ? 'border-amber-200 bg-amber-50 text-amber-700'
+        : status === 'completed'
+          ? 'border-green-200 bg-green-50 text-green-700'
+          : status === 'failed'
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : 'border-neutral-200 bg-neutral-100 text-neutral-500';
+
+const RunHistory = ({
+    runs,
+    selectedId,
+    onSelect,
+}: {
+    runs: ReviewRunItem[];
+    selectedId: string | undefined;
+    onSelect: (id: string) => void;
+}) => (
+    <div className="border-b border-neutral-200">
+        <div className="flex gap-2 overflow-x-auto px-4 py-2">
+            {runs.map((run) => (
+                <button
+                    key={run.id}
+                    type="button"
+                    onClick={() => onSelect(run.id)}
+                    className={`flex shrink-0 flex-col gap-1 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        run.id === selectedId
+                            ? 'border-neutral-800 bg-neutral-100'
+                            : 'border-neutral-200 hover:bg-neutral-100/60'
+                    }`}
+                >
+                    <div className="flex items-center gap-2">
+                        <span className="font-medium text-black">{run.headSha.slice(0, 7)}</span>
+                        <span className="rounded border border-neutral-200 bg-white px-1.5 text-[10px] text-neutral-600">
+                            {run.kind === 'incremental' ? 'Incremental' : 'Full'}
+                        </span>
+                        <span
+                            className={`rounded border px-1.5 text-[10px] capitalize ${runStatusClasses(run.status)}`}
+                        >
+                            {run.status}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-neutral-500">
+                        <span>{timeAgo(run.createdAt)}</span>
+                        {run.stats?.durationMs !== undefined && <span>{formatMs(run.stats.durationMs)}</span>}
+                        {run.stats?.inlineComments !== undefined && <span>{run.stats.inlineComments} comments</span>}
+                    </div>
+                </button>
+            ))}
+        </div>
+    </div>
+);
+
 export const ReviewContent = ({ id }: Props) => {
-    const { events, isLoading } = useReviewEvents({
+    const { data: review } = useReview(id);
+    const { events, isConnected, isLoading, error } = useReviewEvents({
         reviewId: id,
-        fetchSavedEvents: true,
+        live: isRunActive(review?.status),
     });
 
-    const { data: review } = useQuery({
-        queryKey: ['review', id],
-        queryFn: () => fetchReviewById(id),
-        staleTime: 5 * 60 * 1000,
-        gcTime: 10 * 60 * 1000,
-    });
-
-    const [selectedEvent, setSelectedEvent] = useState<ReviewEvent | null>(null);
+    const [pickedRunId, setPickedRunId] = useState<string | null>(null);
+    const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
     const [now] = useState(() => Date.now());
 
-    const timestamped = useMemo(
-        () => events.filter((e): e is ReviewEvent & { timestamp: string } => typeof e.timestamp === 'string'),
-        [events],
+    const runs = review?.runs ?? [];
+    // Follow the latest run unless the user picked one.
+    const selectedRun = runs.find((r) => r.id === pickedRunId) ?? runs[0];
+
+    const runEvents = useMemo(
+        () => events.filter((e) => (selectedRun ? e.runId === selectedRun.id : e.runId === null)),
+        [events, selectedRun],
     );
 
     const { totalMs, queuedAt, startedAt } = useMemo(() => {
-        if (timestamped.length < 2) {
-            return { totalMs: 0, queuedAt: null, startedAt: null };
-        }
-
-        const firstTimestamp = timestamped[0].timestamp;
-        const lastTimestamp = timestamped[timestamped.length - 1].timestamp;
-
+        if (runEvents.length === 0) return { totalMs: 0, queuedAt: null, startedAt: null };
+        const first = runEvents[0].timestamp;
+        const last = runEvents[runEvents.length - 1].timestamp;
+        const started = runEvents.find((e) => e.type === 'REVIEW_STARTED')?.timestamp ?? first;
         return {
-            totalMs: new Date(lastTimestamp).getTime() - new Date(firstTimestamp).getTime(),
-            queuedAt: firstTimestamp,
-            startedAt: firstTimestamp,
+            totalMs: new Date(last).getTime() - new Date(first).getTime(),
+            queuedAt: first,
+            startedAt: started,
         };
-    }, [timestamped]);
+    }, [runEvents]);
 
-    const processedEvents = useMemo(() => {
-        if (timestamped.length === 0) return [];
+    const processedEvents = useMemo<ProcessedEvent[]>(() => {
+        if (runEvents.length === 0) return [];
 
-        const startTime = new Date(timestamped[0].timestamp).getTime();
-        const lastTime = new Date(timestamped[timestamped.length - 1].timestamp).getTime();
+        const startTime = new Date(runEvents[0].timestamp).getTime();
+        const lastTime = new Date(runEvents[runEvents.length - 1].timestamp).getTime();
         const totalDuration = Math.max(lastTime - startTime, 1000);
 
-        return timestamped.map((event, index) => {
+        return runEvents.map((event, index) => {
             const currentTime = new Date(event.timestamp).getTime();
-            const nextTs = timestamped[index + 1]?.timestamp;
+            const nextTs = runEvents[index + 1]?.timestamp;
             const nextTime = nextTs ? new Date(nextTs).getTime() : event.status === 'pending' ? now : currentTime + 500;
 
             const startOffset = ((currentTime - startTime) / totalDuration) * 100;
@@ -82,10 +132,20 @@ export const ReviewContent = ({ id }: Props) => {
 
             return { ...event, startOffset, width, durationMs };
         });
-    }, [timestamped, now]);
+    }, [runEvents, now]);
+
+    const selectedEvent = useMemo(
+        () => processedEvents.find((e) => e.seq === selectedSeq) ?? null,
+        [processedEvents, selectedSeq],
+    );
 
     const handleEventSelect = useCallback((event: ReviewEvent) => {
-        setSelectedEvent(event);
+        setSelectedSeq(event.seq);
+    }, []);
+
+    const handleRunSelect = useCallback((runId: string) => {
+        setPickedRunId(runId);
+        setSelectedSeq(null);
     }, []);
 
     return (
@@ -93,9 +153,18 @@ export const ReviewContent = ({ id }: Props) => {
             <div className="mx-auto max-w-7xl flex flex-col border rounded-lg border-neutral-200">
                 <MemoizedReviewHeader
                     isLoading={isLoading}
+                    isLive={isConnected}
+                    error={error}
                     repositoryFullName={review?.repository?.fullName}
                     prUrl={review?.prUrl}
                 />
+
+                {runs.length > 0 && <RunHistory runs={runs} selectedId={selectedRun?.id} onSelect={handleRunSelect} />}
+                {selectedRun?.status === 'failed' && selectedRun.error && (
+                    <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 break-words">
+                        {selectedRun.error}
+                    </div>
+                )}
 
                 <div className="grid grid-cols-2 border-b border-neutral-200">
                     <div className="border-r border-neutral-200 flex flex-col">
@@ -110,7 +179,10 @@ export const ReviewContent = ({ id }: Props) => {
                             />
 
                             <div className="px-2.5 py-2">
-                                <button className="flex items-center gap-2 px-1.5 cursor-pointer w-fit text-black">
+                                <button
+                                    type="button"
+                                    className="flex items-center gap-2 px-1.5 cursor-pointer w-fit text-black"
+                                >
                                     <span className="text-black text-sm font-medium">Trace</span>
                                     <ArrowDown size={14} />
                                 </button>
@@ -121,6 +193,7 @@ export const ReviewContent = ({ id }: Props) => {
                             <MemoizedEventList
                                 events={processedEvents}
                                 isLoading={isLoading}
+                                selectedSeq={selectedSeq}
                                 onEventSelect={handleEventSelect}
                             />
                         </Suspense>
@@ -130,14 +203,14 @@ export const ReviewContent = ({ id }: Props) => {
                         <MemoizedEventDetails selectedEvent={selectedEvent} />
                     </Suspense>
                 </div>
-                <PReviewAndIssues review={review} />
+                <PReviewAndComments review={review} />
             </div>
         </div>
     );
 };
 
-type PReviewAndIssuesProps = {
-    review: ReviewHistoryItem | undefined;
+type PReviewAndCommentsProps = {
+    review: ReviewDetail | undefined;
 };
 
 const markdownComponents: Components = {
@@ -193,6 +266,23 @@ const markdownComponents: Components = {
     strong({ children }) {
         return <strong className="font-semibold text-neutral-900">{children}</strong>;
     },
+    table({ children }) {
+        return (
+            <div className="overflow-x-auto my-3">
+                <table className="w-full text-sm border-collapse border border-neutral-200">{children}</table>
+            </div>
+        );
+    },
+    th({ children }) {
+        return (
+            <th className="border border-neutral-200 bg-neutral-50 px-2 py-1 text-left font-semibold text-neutral-900">
+                {children}
+            </th>
+        );
+    },
+    td({ children }) {
+        return <td className="border border-neutral-200 px-2 py-1 text-neutral-700">{children}</td>;
+    },
     em({ children }) {
         return <em className="italic">{children}</em>;
     },
@@ -200,17 +290,105 @@ const markdownComponents: Components = {
 
 const SeverityBadge = ({ severity }: { severity: string }) => {
     const colors: Record<string, string> = {
-        error: 'bg-red-100 text-red-700 border-red-200',
-        warning: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-        info: 'bg-blue-100 text-blue-700 border-blue-200',
+        critical: 'bg-red-100 text-red-700 border-red-200',
+        warning: 'bg-amber-100 text-amber-700 border-amber-200',
+        suggestion: 'bg-blue-100 text-blue-700 border-blue-200',
     };
-    const colorClass = colors[severity.toLowerCase()] || colors.info;
+    const colorClass = colors[severity.toLowerCase()] || colors.suggestion;
 
     return <span className={`px-2 py-0.5 text-xs font-medium rounded border ${colorClass}`}>{severity}</span>;
 };
 
-const PReviewAndIssues = ({ review }: PReviewAndIssuesProps) => {
+const StateBadge = ({ state }: { state: string }) => {
+    const colors: Record<string, string> = {
+        open: 'bg-neutral-100 text-neutral-700 border-neutral-200',
+        resolved: 'bg-green-100 text-green-700 border-green-200',
+        outdated: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+    };
+    return (
+        <span className={`px-2 py-0.5 text-xs rounded border capitalize ${colors[state] ?? colors.open}`}>{state}</span>
+    );
+};
+
+const COMMENT_TABS = ['open', 'resolved', 'outdated', 'all'] as const;
+type CommentTab = (typeof COMMENT_TABS)[number];
+
+const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
+    const [tab, setTab] = useState<CommentTab>('open');
+
+    const counts = useMemo(() => {
+        const c: Record<CommentTab, number> = { open: 0, resolved: 0, outdated: 0, all: comments.length };
+        for (const comment of comments) {
+            if (comment.state === 'open' || comment.state === 'resolved' || comment.state === 'outdated') {
+                c[comment.state] += 1;
+            }
+        }
+        return c;
+    }, [comments]);
+
+    const visible = tab === 'all' ? comments : comments.filter((c) => c.state === tab);
+
+    return (
+        <div>
+            <div className="flex items-center gap-1 px-4 h-[41px] border-b border-neutral-200">
+                <h3 className="text-sm font-semibold text-neutral-900 mr-2">Comments</h3>
+                {COMMENT_TABS.map((t) => (
+                    <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTab(t)}
+                        className={`rounded px-2 py-1 text-xs capitalize transition-colors ${
+                            tab === t
+                                ? 'bg-neutral-200/70 text-black font-medium'
+                                : 'text-neutral-500 hover:bg-neutral-100'
+                        }`}
+                    >
+                        {t} ({counts[t]})
+                    </button>
+                ))}
+            </div>
+            <div className="text-sm px-4 py-3 overflow-auto max-h-[400px] space-y-3">
+                {visible.length > 0 ? (
+                    visible.map((comment) => (
+                        <div key={comment.id} className="border border-neutral-200 rounded p-2 bg-neutral-50">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                                <span className="text-xs font-mono text-neutral-600 truncate">
+                                    {comment.path}:{comment.line}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    <SeverityBadge severity={comment.severity} />
+                                    <StateBadge state={comment.state} />
+                                </div>
+                            </div>
+                            <p className="font-medium text-neutral-900 mb-1">{comment.title}</p>
+                            <div className="text-neutral-700">
+                                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                                    {comment.body}
+                                </ReactMarkdown>
+                            </div>
+                            {comment.url && (
+                                <a
+                                    href={comment.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                                >
+                                    View on GitHub <ExternalLink size={11} />
+                                </a>
+                            )}
+                        </div>
+                    ))
+                ) : (
+                    <p className="text-neutral-500">{tab === 'all' ? 'No comments yet' : `No ${tab} comments`}</p>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const PReviewAndComments = ({ review }: PReviewAndCommentsProps) => {
     if (!review) return null;
+    const summary = review.summary || 'No review available';
 
     return (
         <div className="">
@@ -220,77 +398,30 @@ const PReviewAndIssues = ({ review }: PReviewAndIssuesProps) => {
                         <h3 className="text-sm font-semibold text-neutral-900">PR Review</h3>
                         <Dialog>
                             <DialogTrigger>
-                                <button className="rounded p-1 hover:bg-neutral-200/50 cursor-pointer text-black">
+                                <span className="inline-flex rounded p-1 hover:bg-neutral-200/50 cursor-pointer text-black">
                                     <Expand size={13} />
-                                </button>
+                                </span>
                             </DialogTrigger>
                             <DialogContent className="max-w-3xl max-h-[700px] max-w-[700px] min-w-[700px] overflow-y-auto">
                                 <DialogHeader>
                                     <DialogTitle className="font-mono text-sm font-medium px-4">PR Review</DialogTitle>
                                 </DialogHeader>
                                 <div className="text-sm overflow-y-scroll max-h-[600px] px-4">
-                                    <ReactMarkdown components={markdownComponents}>
-                                        {review.review || 'No review available'}
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                                        {summary}
                                     </ReactMarkdown>
                                 </div>
                             </DialogContent>
                         </Dialog>
                     </div>
                     <div className="text-sm overflow-auto px-4 max-h-100 font-mono">
-                        <ReactMarkdown components={markdownComponents}>
-                            {review.review || 'No review available'}
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                            {summary}
                         </ReactMarkdown>
                     </div>
                 </div>
 
-                <div className="">
-                    <h3 className="text-sm px-4 py-2 h-[41px] font-semibold text-neutral-900 mb-2 pb-2 border-b border-neutral-200">
-                        PR Issues ({review.issues?.length || 0})
-                    </h3>
-                    <div className="text-sm px-4 overflow-auto max-h-[400px] space-y-3">
-                        {review.issues && review.issues.length > 0 ? (
-                            review.issues.map((issue, index) => (
-                                <div key={index} className="border border-neutral-200 rounded p-2 bg-neutral-50">
-                                    <div className="flex items-center justify-between mb-2">
-                                        <span className="text-xs font-mono text-neutral-600">
-                                            {issue.file}:{issue.line}
-                                        </span>
-                                        <SeverityBadge severity={issue.severity} />
-                                    </div>
-                                    <p className="text-neutral-700 mb-2">{issue.description}</p>
-                                    {issue.diff.oldCode && (
-                                        <div className="mb-2">
-                                            <p className="text-xs text-neutral-500 mb-1">Old Code:</p>
-                                            <SyntaxHighlighter
-                                                style={vscDarkPlus}
-                                                language="typescript"
-                                                PreTag="div"
-                                                className="rounded text-xs"
-                                            >
-                                                {issue.diff.oldCode}
-                                            </SyntaxHighlighter>
-                                        </div>
-                                    )}
-                                    {issue.diff.newCode && (
-                                        <div>
-                                            <p className="text-xs text-neutral-500 mb-1">New Code:</p>
-                                            <SyntaxHighlighter
-                                                style={vscDarkPlus}
-                                                language="typescript"
-                                                PreTag="div"
-                                                className="rounded text-xs"
-                                            >
-                                                {issue.diff.newCode}
-                                            </SyntaxHighlighter>
-                                        </div>
-                                    )}
-                                </div>
-                            ))
-                        ) : (
-                            <p className="text-neutral-500">No issues found</p>
-                        )}
-                    </div>
-                </div>
+                <CommentsPanel comments={review.comments} />
             </div>
         </div>
     );

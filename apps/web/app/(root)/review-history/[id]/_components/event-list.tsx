@@ -2,37 +2,37 @@
 
 import { Terminal } from 'lucide-react';
 import { memo } from 'react';
-import type { ReviewEvent } from '@/lib/use-review-events';
-import { statusClasses } from './constants';
-
-type ProcessedEvent = ReviewEvent & {
-    startOffset: number;
-    width: number;
-    durationMs: number;
-};
+import { eventLabel, type ProcessedEvent, statusClasses } from './constants';
 
 type EventListProps = {
     events: ProcessedEvent[];
     isLoading: boolean;
-    onEventSelect: (event: ReviewEvent) => void;
+    selectedSeq?: number | null;
+    onEventSelect: (event: ProcessedEvent) => void;
 };
 
-export const EventList = memo(({ events, isLoading, onEventSelect }: EventListProps) => {
+export const EventList = memo(({ events, isLoading, selectedSeq, onEventSelect }: EventListProps) => {
     if (isLoading && events.length === 0) {
         return <div className="py-4 text-center text-xs text-neutral-400">Initializing stream...</div>;
     }
 
+    if (events.length === 0) {
+        return <div className="py-4 text-center text-xs text-neutral-400">No events for this run yet</div>;
+    }
+
     return (
         <div className="flex flex-col gap-2 py-2 px-3 max-h-100 overflow-y-auto">
-            {events.map((event, idx) => (
+            {events.map((event) => (
                 <div
-                    key={`${event.stage}-${idx}`}
+                    key={event.seq}
                     onClick={() => onEventSelect(event)}
-                    className="flex items-center gap-2 hover:bg-neutral-300/30 rounded-lg w-full p-1 transition-colors ease-in-out duration-200 group cursor-pointer"
+                    className={`flex items-center gap-2 hover:bg-neutral-300/30 rounded-lg w-full p-1 transition-colors ease-in-out duration-200 group cursor-pointer ${selectedSeq === event.seq ? 'bg-neutral-300/30' : ''}`}
                 >
-                    <div className="text-black rounded-md flex w-40 items-center gap-1 p-1.5 bg-neutral-50 border border-neutral-200 shrink-0">
+                    <div className="text-black rounded-md flex w-52 items-center gap-1 p-1.5 bg-neutral-50 border border-neutral-200 shrink-0">
                         <Terminal size={12} />
-                        <span className="text-xs font-medium truncate">{event.stage}</span>
+                        <span className="text-xs font-medium truncate" title={event.message}>
+                            {eventLabel(event.type)}
+                        </span>
                     </div>
                     <div className="flex-1 min-w-0 h-7 relative">
                         <div

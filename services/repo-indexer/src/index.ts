@@ -1,363 +1,224 @@
 import 'dotenv/config';
-import { generateEmbedding } from '@repo/ai';
+import { randomUUID } from 'node:crypto';
+import { embedTexts } from '@repo/ai';
 import prisma from '@repo/db';
 import { logger } from '@repo/logger';
-import { addJob, createEventPublisher, createQueue, createWorker } from '@repo/queue';
-import { Octokit } from 'octokit';
-import { indexChangedFiles, indexCodebase } from './lib/embedding.js';
-import { type FileContent, fetchChangedFiles, fetchRepositoryFiles, type RepoDetails } from './lib/github.js';
-import { pineconeIndex } from './lib/pinecone.js';
+import {
+    createWorker,
+    DelayedError,
+    describeError,
+    type IndexJobData,
+    isRetryable,
+    type Job,
+    QUEUES,
+    retryAfterMs,
+    UnrecoverableError,
+} from '@repo/queue';
+import { createRateLimiter, redis } from '@repo/redis';
+import { fetchBlob, fetchTree, getOctokit } from './sync/github.js';
+import { PartialSyncError, type SyncResult, syncBranch } from './sync/sync.js';
+import { createPineconeStore, type VectorStore } from './sync/vectors.js';
 
-const QUEUE_NAME = 'repo-index';
-const CONTEXT_QUEUE = 'pr-context';
-const AI_REVIEW_QUEUE = 'pr-ai-review';
+const CONCURRENCY = Number(process.env.INDEXER_CONCURRENCY ?? 2);
+/** Gemini embedding requests per minute, shared by every indexer and review worker. */
+const EMBED_RPM = Number(process.env.EMBED_RPM ?? 60);
+const LOCK_TTL_MS = 30 * 60 * 1000;
+/** Longest we park a job waiting for a provider quota to reset (Gemini's daily limits reset within 24 h). */
+const MAX_QUOTA_WAIT_MS = 25 * 60 * 60 * 1000;
 
-interface RepoIndexMessage {
-    repoId: string;
-    branchId: string;
-    jobId: string;
-    owner: string;
-    repo: string;
-    url: string;
-    userId: string;
-    installationId: string;
-    retryCount?: number;
-    baseCommitSha?: string;
-    headCommitSha?: string;
+export const embedLimiter = createRateLimiter(redis, 'gemini-embed', EMBED_RPM);
+
+let store: VectorStore | undefined;
+const vectors = () => {
+    store ??= createPineconeStore();
+    return store;
+};
+
+async function event(jobId: string, type: string, status: string, message: string, details?: unknown) {
+    await prisma.indexingEvent
+        .create({ data: { jobId, type, status, message, ...(details ? { details: JSON.stringify(details) } : {}) } })
+        .catch(() => undefined);
 }
 
-interface PRContextMessage {
-    query: string;
-    repoId: string;
-    owner: string;
-    repo: string;
-    prNumber: number;
-    userId: string;
-    diff: string;
-    commitSha: string;
-    installationId: string;
-    checkRunId?: number;
-    reviewId?: string;
-    isSynchronize?: boolean;
-}
-
-const repoIndexQueue = createQueue(QUEUE_NAME);
-const contextQueue = createQueue(CONTEXT_QUEUE);
-const aiReviewQueue = createQueue(AI_REVIEW_QUEUE);
-
-let repoIndexWorker: ReturnType<typeof createWorker>;
-let contextWorker: ReturnType<typeof createWorker>;
-
-const eventPublisher = createEventPublisher();
-
-async function getAccessToken(userId: string): Promise<string | null> {
+/** One sync per branch at a time: a second job for the same branch waits instead of racing. */
+async function withBranchLock<T>(job: Job, token: string | undefined, branchId: string, fn: () => Promise<T>) {
+    const key = `lock:index:${branchId}`;
+    const owner = randomUUID();
+    if ((await redis.set(key, owner, 'PX', LOCK_TTL_MS, 'NX')) !== 'OK') {
+        if (!token) throw new Error('Branch is being indexed by another job');
+        await job.moveToDelayed(Date.now() + 30_000, token);
+        throw new DelayedError();
+    }
     try {
-        const account = await prisma.account.findFirst({
-            where: { userId, providerId: 'github' },
-            select: { accessToken: true },
-        });
-        return account?.accessToken ?? null;
-    } catch (error) {
-        logger.error({ error, userId }, 'Failed to fetch access token from database');
-        return null;
+        return await fn();
+    } finally {
+        // release only our own lock
+        await redis.eval(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+            1,
+            key,
+            owner,
+        );
     }
 }
 
-async function retrieveContext(query: string, repoId: string, topK: number = 5) {
-    const embedding = await generateEmbedding(query, 1024);
-    const results = await pineconeIndex.query({
-        vector: embedding,
-        filter: { repoId },
-        topK,
-        includeMetadata: true,
-    });
+async function runSync(job: Job<IndexJobData>, token: string | undefined) {
+    const data = job.data as Extract<IndexJobData, { kind: 'sync' }>;
+    const branch = await prisma.repositoryBranch.findUnique({ where: { id: data.branchId } });
+    if (!branch) throw new UnrecoverableError('Branch no longer exists');
+    const wasIndexed = branch.indexingStatus === 'indexed';
 
-    return results.matches.map((match) => match?.metadata?.content as string).filter(Boolean);
-}
-
-async function startContextWorker(): Promise<void> {
-    contextWorker = createWorker(CONTEXT_QUEUE, async (job) => {
-        const contextMessage = job.data as PRContextMessage;
-        logger.info({ jobId: job.id, reviewId: contextMessage.reviewId }, 'Received pr-context event');
-
-        const { query, repoId, owner, repo, prNumber, userId, diff, commitSha, installationId, checkRunId, reviewId, isSynchronize } =
-            contextMessage;
-        logger.info({ query, repoId }, 'Retrieving context for PR');
-
-        try {
-            if (reviewId) {
-                await eventPublisher.publishStage(
-                    reviewId,
-                    'CONTEXT_RETRIEVAL_STARTED',
-                    CONTEXT_QUEUE,
-                    'Context Retrieval',
-                    'pending',
-                    'Starting context retrieval from vector store',
-                );
-            }
-
-            const context = await retrieveContext(query, repoId);
-            logger.info({ repoId, prNumber, contextLength: context.length }, 'Retrieved context for PR');
-
-            if (reviewId) {
-                await eventPublisher.publishStage(
-                    reviewId,
-                    'CONTEXT_RETRIEVED',
-                    CONTEXT_QUEUE,
-                    'Context Retrieval',
-                    'success',
-                    `Retrieved ${context.length} context entries`,
-                    { contextLength: context.length },
-                );
-            }
-
-            await addJob(aiReviewQueue, 'pr-ai-review', {
-                title: query.split('\n')[0],
-                description: query.split('\n').slice(1).join('\n'),
-                context,
-                diff,
-                repoId,
-                owner,
-                repo,
-                prNumber,
-                userId,
-                commitSha,
-                installationId,
-                checkRunId,
-                reviewId,
-                isSynchronize: !!isSynchronize,
-            }, {
-                jobId: `pr-ai-review-${owner}-${repo}-${prNumber}-${commitSha}`,
-            });
-            logger.info({ repoId, prNumber, checkRunId }, 'Sent AI review message to queue');
-        } catch (error) {
-            logger.error({ error, repoId, prNumber }, 'Failed to retrieve context');
-
-            if (reviewId) {
-                await eventPublisher.publishStage(
-                    reviewId,
-                    'CONTEXT_RETRIEVAL_STARTED',
-                    CONTEXT_QUEUE,
-                    'Context Retrieval',
-                    'error',
-                    `Failed to retrieve context: ${error instanceof Error ? error.message : 'Unknown error'}`,
-                );
-            }
-        }
-    });
-
-    logger.info({ queue: CONTEXT_QUEUE }, 'Context worker started');
-}
-
-async function startWorker(): Promise<void> {
-    repoIndexWorker = createWorker(QUEUE_NAME, async (job) => {
-        const message = job.data as RepoIndexMessage;
-        const { repoId, branchId, jobId, userId, owner, repo, url, baseCommitSha, headCommitSha } = message;
-        logger.info({ repoId, branchId, jobId, userId, baseCommitSha, headCommitSha }, 'Received index-repo event');
-
+    return withBranchLock(job, token, data.branchId, async () => {
         await prisma.repoIndexingJob.update({
-            where: { id: jobId },
-            data: { status: 'processing', lastAttemptAt: new Date() },
+            where: { id: data.jobId },
+            data: { status: 'processing', lastAttemptAt: new Date(), retryCount: job.attemptsMade },
         });
+        // A re-index keeps serving the old (still useful) index; only a first index shows "indexing".
+        if (!wasIndexed)
+            await prisma.repositoryBranch.update({ where: { id: branch.id }, data: { indexingStatus: 'indexing' } });
+        await event(
+            data.jobId,
+            'JOB_STARTED',
+            'success',
+            `Indexing ${data.owner}/${data.repo}@${branch.name} (attempt ${job.attemptsMade + 1})`,
+        );
 
-        await prisma.repositoryBranch.update({
-            where: { id: branchId },
-            data: { indexingStatus: 'indexing' },
-        });
-
-        await prisma.indexingEvent.create({
-            data: {
-                jobId,
-                type: 'JOB_STARTED',
-                status: 'success',
-                message: 'Indexing job started',
-            },
-        });
-
+        const octokit = await getOctokit(data.installationId, data.repoId);
+        const started = Date.now();
         try {
-            const accessToken = await getAccessToken(userId);
-            if (!accessToken) {
-                throw new Error('No GitHub access token found for user');
-            }
-
-            const octokit = new Octokit({ auth: accessToken });
-            let indexedCount = 0;
-            let removedCount = 0;
-
-            if (baseCommitSha && headCommitSha && baseCommitSha !== headCommitSha) {
-                logger.info({ repoId, branchId, baseCommitSha, headCommitSha }, 'Using diff-based indexing');
-
-                const { changedFiles, isFullIndex } = await fetchChangedFiles(
-                    octokit,
-                    owner,
-                    repo,
-                    baseCommitSha,
-                    headCommitSha,
-                );
-
-                if (!isFullIndex && changedFiles.length > 0) {
-                    const result = await indexChangedFiles(changedFiles, {
-                        repoId,
-                        branchId,
-                        jobId,
-                        owner,
-                        repo,
-                    });
-                    indexedCount = result.indexedCount;
-                    removedCount = result.removedCount;
-                } else {
-                    logger.info({ repoId, branchId }, 'Falling back to full indexing');
-                    const repoDetails: RepoDetails = {
-                        repoId,
-                        owner,
-                        repo,
-                        url,
-                    };
-
-                    const files = await fetchRepositoryFiles(octokit, repoDetails, async (file) => {
-                        logger.info({ path: file.path, size: file.size }, 'Processing file');
-                    });
-
-                    logger.info({ repoId, branchId, totalFiles: files.length }, 'Fetched all files from repository');
-
-                    indexedCount = await indexCodebase(files, {
-                        repoId,
-                        branchId,
-                        jobId,
-                        owner,
-                        repo,
-                    });
-                }
-            } else {
-                logger.info({ repoId, branchId }, 'No diff info, using full indexing');
-                const repoDetails: RepoDetails = {
-                    repoId,
-                    owner,
-                    repo,
-                    url,
-                };
-
-                const files = await fetchRepositoryFiles(octokit, repoDetails, async (file) => {
-                    logger.info({ path: file.path, size: file.size }, 'Processing file');
-                });
-
-                logger.info({ repoId, branchId, totalFiles: files.length }, 'Fetched all files from repository');
-
-                indexedCount = await indexCodebase(files, {
-                    repoId,
-                    branchId,
-                    jobId,
-                    owner,
-                    repo,
-                });
-            }
-
-            await prisma.repoIndexingJob.update({
-                where: { id: jobId },
-                data: { status: 'completed' },
-            });
-
-            await prisma.repositoryBranch.update({
-                where: { id: branchId },
-                data: {
-                    indexingStatus: 'indexed',
-                    lastIndexedAt: new Date(),
+            const result = await syncBranch(
+                { repoId: data.repoId, branchId: branch.id, branchName: branch.name },
+                {
+                    fetchTree: (name) => fetchTree(octokit, data.owner, data.repo, name),
+                    fetchBlob: (sha) => fetchBlob(octokit, data.owner, data.repo, sha),
+                    embed: async (texts) => {
+                        await embedLimiter.acquire();
+                        return embedTexts(texts, 'RETRIEVAL_DOCUMENT');
+                    },
+                    vectors: vectors(),
                 },
-            });
-
-            await prisma.indexingEvent.create({
-                data: {
-                    jobId,
-                    type: 'JOB_COMPLETED',
-                    status: 'success',
-                    message: `Indexing completed. ${indexedCount} files indexed, ${removedCount} removed.`,
-                    details: JSON.stringify({ indexedCount, removedCount }),
-                },
-            });
-
-            logger.info({ repoId, branchId, jobId, indexedCount, removedCount }, 'Indexing job completed');
+            );
+            await finish(data, branch.id, result, Date.now() - started);
+            return { indexed: result.indexed, removed: result.removed, unchanged: result.unchanged };
         } catch (error) {
-            logger.error({ error, repoId, branchId, jobId }, 'Indexing job failed');
-
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            const isRetryable = errorMessage.includes('rate limit') || errorMessage.includes('quota');
-            const retryCount = message.retryCount ?? 0;
-
-            await prisma.repoIndexingJob.update({
-                where: { id: jobId },
-                data: {
-                    status: isRetryable && retryCount < 3 ? 'pending' : 'failed',
-                    errorMessage,
-                    lastAttemptAt: new Date(),
-                    nextRetryAt: isRetryable ? new Date(Date.now() + 60000 * 2 ** retryCount) : null,
-                },
-            });
-
-            await prisma.repositoryBranch.update({
-                where: { id: branchId },
-                data: { indexingStatus: 'failed' },
-            });
-
-            await prisma.indexingEvent.create({
-                data: {
-                    jobId,
-                    type: 'JOB_FAILED',
-                    status: 'failed',
-                    message: errorMessage,
-                    details: JSON.stringify({ isRetryable }),
-                },
-            });
-
-            if (isRetryable) {
-                throw error;
+            if (error instanceof PartialSyncError) {
+                // Keep the commit we did index; failed files are retried by the next attempt.
+                await prisma.repositoryBranch.update({
+                    where: { id: branch.id },
+                    data: { latestCommitSha: error.result.commitSha },
+                });
             }
+            throw error;
         }
     });
-
-    logger.info({ queue: QUEUE_NAME }, 'Worker started');
 }
 
-async function main(): Promise<void> {
-    logger.info('Repo Indexer service starting...');
-
-    try {
-        await startWorker();
-        await startContextWorker();
-    } catch (error) {
-        logger.error({ error }, 'Failed to start Repo Indexer');
-
-        setTimeout(() => {
-            logger.info('Retrying Repo Indexer startup...');
-            main().catch((err) => {
-                logger.error({ error: err }, 'Retry failed');
-                process.exit(1);
-            });
-        }, 5000);
-
-        return;
-    }
+async function finish(
+    data: Extract<IndexJobData, { kind: 'sync' }>,
+    branchId: string,
+    r: SyncResult,
+    durationMs: number,
+) {
+    await prisma.repositoryBranch.update({
+        where: { id: branchId },
+        data: { indexingStatus: 'indexed', lastIndexedAt: new Date(), latestCommitSha: r.commitSha },
+    });
+    await prisma.repoIndexingJob.update({
+        where: { id: data.jobId },
+        data: { status: 'completed', commitSha: r.commitSha, errorMessage: null },
+    });
+    const message = `Indexed ${r.indexed} files (${r.chunks} chunks), removed ${r.removed}, ${r.unchanged} unchanged, ${r.skipped} skipped`;
+    await event(data.jobId, 'JOB_COMPLETED', 'success', message, { ...r, failed: undefined, durationMs });
+    logger.info({ repoId: data.repoId, branchId, ...r, failed: undefined, durationMs }, 'Indexing completed');
 }
 
-main();
+/** Final failure: the job is failed; the branch keeps serving whatever is indexed, or shows failed if nothing is. */
+async function markFailed(data: IndexJobData, reason: string) {
+    if (data.kind === 'purge') return;
+    await prisma.repoIndexingJob
+        .update({ where: { id: data.jobId }, data: { status: 'failed', errorMessage: reason } })
+        .catch(() => undefined);
+    const indexedFiles = await prisma.indexedFile.count({ where: { branchId: data.branchId, status: 'indexed' } });
+    await prisma.repositoryBranch
+        .update({ where: { id: data.branchId }, data: { indexingStatus: indexedFiles > 0 ? 'indexed' : 'failed' } })
+        .catch(() => undefined);
+    await event(data.jobId, 'JOB_FAILED', 'failed', reason);
+}
 
-process.on('SIGTERM', async () => {
-    logger.info('Received SIGTERM, shutting down gracefully...');
-    await repoIndexWorker?.close();
-    await contextWorker?.close();
-    await repoIndexQueue.close();
-    await contextQueue.close();
-    await aiReviewQueue.close();
-    await eventPublisher.close();
-    process.exit(0);
-});
+/** Jobs queued by older code have no `kind`. */
+const normalize = (data: any): IndexJobData => (data?.kind ? data : { ...data, kind: 'sync' });
 
-process.on('SIGINT', async () => {
-    logger.info('Received SIGINT, shutting down gracefully...');
-    await repoIndexWorker?.close();
-    await contextWorker?.close();
-    await repoIndexQueue.close();
-    await contextQueue.close();
-    await aiReviewQueue.close();
-    await eventPublisher.close();
-    process.exit(0);
+const worker = createWorker(
+    QUEUES.index,
+    async (job: Job<IndexJobData>, token?: string) => {
+        job.data = normalize(job.data);
+        const data = job.data;
+        try {
+            if (data.kind === 'purge') {
+                await vectors().purgeRepo(data.repoId);
+                logger.info({ repoId: data.repoId }, 'Repository vectors purged');
+                return { purged: true };
+            }
+            return await runSync(job, token);
+        } catch (error) {
+            if (error instanceof DelayedError || error instanceof UnrecoverableError) throw error;
+            const last = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+            logger.warn(
+                { jobId: job.id, attempt: job.attemptsMade + 1, err: describeError(error) },
+                'Indexing attempt failed',
+            );
+            if (data.kind === 'sync') {
+                await event(data.jobId, 'ATTEMPT_FAILED', 'failed', describeError(error), {
+                    attempt: job.attemptsMade + 1,
+                    ...(error instanceof PartialSyncError ? { failed: error.result.failed.slice(0, 20) } : {}),
+                });
+            }
+            const cause = error instanceof PartialSyncError ? error.cause : error;
+            const retryable = isRetryable(cause);
+            // Quota exhausted (e.g. Gemini's free daily embedding limit): wait until the provider says it resets,
+            // without spending an attempt. Indexing is background work, so waiting hours is fine.
+            const wait = retryable ? retryAfterMs(cause) : undefined;
+            if (wait !== undefined && wait > 0 && wait <= MAX_QUOTA_WAIT_MS && token) {
+                const until = new Date(Date.now() + wait + 5_000);
+                if (data.kind === 'sync') {
+                    await event(
+                        data.jobId,
+                        'WAITING_FOR_QUOTA',
+                        'pending',
+                        `Rate limited; resuming at ${until.toISOString()}`,
+                    );
+                    await prisma.repoIndexingJob
+                        .update({ where: { id: data.jobId }, data: { status: 'pending', nextRetryAt: until } })
+                        .catch(() => undefined);
+                }
+                logger.warn(
+                    { jobId: job.id, resumeAt: until.toISOString() },
+                    'Embedding quota exhausted; indexing paused',
+                );
+                await job.moveToDelayed(until.getTime(), token);
+                throw new DelayedError();
+            }
+            if (!retryable || last) throw new UnrecoverableError(describeError(error));
+            throw error;
+        }
+    },
+    { concurrency: CONCURRENCY, lockDuration: 10 * 60 * 1000 },
+);
+
+worker.on('failed', async (job, error) => {
+    if (!job) return;
+    const final = error instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1);
+    if (final) await markFailed(normalize(job.data), describeError(error));
 });
+worker.on('error', (error) => logger.error({ err: describeError(error) }, 'Indexer worker error'));
+
+logger.info({ queue: QUEUES.index, concurrency: CONCURRENCY, embedRpm: EMBED_RPM }, 'Repo indexer started');
+
+async function shutdown(signal: string) {
+    logger.info({ signal }, 'Shutting down repo indexer');
+    await worker.close();
+    await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
+    process.exit(0);
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));

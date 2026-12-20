@@ -6,11 +6,13 @@ import { memo } from 'react';
 
 type ReviewHeaderProps = {
     isLoading: boolean;
+    isLive?: boolean;
+    error?: string | null;
     repositoryFullName?: string;
     prUrl?: string;
 };
 
-export const ReviewHeader = memo(({ isLoading, repositoryFullName, prUrl }: ReviewHeaderProps) => {
+export const ReviewHeader = memo(({ isLoading, isLive, error, repositoryFullName, prUrl }: ReviewHeaderProps) => {
     return (
         <div className="flex items-center justify-between border-b border-neutral-200 py-2 px-4">
             <div className="flex items-center gap-3">
@@ -22,6 +24,13 @@ export const ReviewHeader = memo(({ isLoading, repositoryFullName, prUrl }: Revi
                         <div className="w-1 h-1 bg-neutral-400 rounded-full animate-bounce [animation-delay:0.4s]" />
                     </div>
                 )}
+                {isLive && (
+                    <span className="flex items-center gap-1.5 text-xs text-green-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                        Live
+                    </span>
+                )}
+                {error && <span className="text-xs text-amber-700">{error}</span>}
             </div>
             <div className="flex items-center gap-2">
                 <Link

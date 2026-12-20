@@ -1,140 +1,80 @@
+import { createStreamTicket, STREAM_TICKET_TTL_MS } from '@repo/queue';
 import type { Response } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import type { AuthenticatedRequest } from '../../middleware/auth.js';
 import { FailResponse, SuccessResponse } from '../../utils/response-helpers.js';
-import { getReviewById, getReviewEvents, getUserReviewHistory, getUserReviewStats } from './service.js';
+import { getReviewById, getReviewEvents, getUserReviewHistory, getUserReviewStats, userOwnsReview } from './service.js';
 
-export async function getReviewHistory(req: AuthenticatedRequest, res: Response): Promise<void> {
-    try {
+const ok = (res: Response, message: string, content: unknown) =>
+    res.status(StatusCodes.OK).json(new SuccessResponse.Builder().withMessage(message).withContent(content).build());
+
+const fail = (res: Response, status: number, message: string) =>
+    res.status(status).json(new FailResponse.Builder().withMessage(message).withContent({ error: message }).build());
+
+/** Wraps a handler: 401 without a user, 500 (without internals) on unexpected errors. */
+function handler(label: string, fn: (req: AuthenticatedRequest, res: Response, userId: string) => Promise<unknown>) {
+    return async (req: AuthenticatedRequest, res: Response): Promise<void> => {
         const userId = req.user?.id;
-
         if (!userId) {
-            res.status(StatusCodes.UNAUTHORIZED).json(
-                new FailResponse.Builder().withMessage('Unauthorized').withContent({ error: 'Unauthorized' }).build(),
-            );
+            fail(res, StatusCodes.UNAUTHORIZED, 'Unauthorized');
             return;
         }
-
-        const reviews = await getUserReviewHistory(userId);
-        res.status(StatusCodes.OK).json(
-            new SuccessResponse.Builder()
-                .withMessage('Review history fetched successfully')
-                .withContent(reviews)
-                .build(),
-        );
-    } catch (error) {
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json(
-            new FailResponse.Builder()
-                .withMessage('Failed to fetch review history')
-                .withContent({ error: error instanceof Error ? error.message : 'Unknown error' })
-                .build(),
-        );
-    }
+        try {
+            await fn(req, res, userId);
+        } catch (error) {
+            console.error(`${label} failed:`, error instanceof Error ? error.message : error);
+            fail(res, StatusCodes.INTERNAL_SERVER_ERROR, `Failed to ${label}`);
+        }
+    };
 }
 
-export async function getReviewStatsHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
-    try {
-        const userId = req.user?.id;
+const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
-        if (!userId) {
-            res.status(StatusCodes.UNAUTHORIZED).json(
-                new FailResponse.Builder().withMessage('Unauthorized').withContent({ error: 'Unauthorized' }).build(),
-            );
-            return;
-        }
+export const getReviewHistory = handler('fetch review history', async (req, res, userId) => {
+    const page = await getUserReviewHistory(userId, {
+        cursor: str(req.query.cursor),
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+        repo: str(req.query.repo),
+        status: str(req.query.status),
+    });
+    ok(res, 'Review history fetched successfully', page);
+});
 
-        const stats = await getUserReviewStats(userId);
-        res.status(StatusCodes.OK).json(
-            new SuccessResponse.Builder().withMessage('Review stats fetched successfully').withContent(stats).build(),
-        );
-    } catch (error) {
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json(
-            new FailResponse.Builder()
-                .withMessage('Failed to fetch review stats')
-                .withContent({ error: error instanceof Error ? error.message : 'Unknown error' })
-                .build(),
-        );
+export const getReviewStatsHandler = handler('fetch review stats', async (_req, res, userId) => {
+    ok(res, 'Review stats fetched successfully', await getUserReviewStats(userId));
+});
+
+export const getReviewEventsHandler = handler('fetch review events', async (req, res, userId) => {
+    const { id } = req.params as { id: string };
+    ok(res, 'Review events fetched successfully', await getReviewEvents(id, userId, str(req.query.runId)));
+});
+
+export const getReviewByIdHandler = handler('fetch review', async (req, res, userId) => {
+    const { id } = req.params as { id: string };
+    const review = await getReviewById(id, userId);
+    if (!review) {
+        fail(res, StatusCodes.NOT_FOUND, 'Review not found');
+        return;
     }
-}
+    ok(res, 'Review fetched successfully', review);
+});
 
-export async function getReviewEventsHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
-    try {
-        const userId = req.user?.id;
-        const { id } = req.params as { id: string };
-
-        if (!userId) {
-            res.status(StatusCodes.UNAUTHORIZED).json(
-                new FailResponse.Builder().withMessage('Unauthorized').withContent({ error: 'Unauthorized' }).build(),
-            );
-            return;
-        }
-
-        if (!id) {
-            res.status(StatusCodes.BAD_REQUEST).json(
-                new FailResponse.Builder()
-                    .withMessage('Review ID required')
-                    .withContent({ error: 'Review ID required' })
-                    .build(),
-            );
-            return;
-        }
-
-        const events = await getReviewEvents(id, userId);
-        res.status(StatusCodes.OK).json(
-            new SuccessResponse.Builder().withMessage('Review events fetched successfully').withContent(events).build(),
-        );
-    } catch (error) {
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json(
-            new FailResponse.Builder()
-                .withMessage('Failed to fetch review events')
-                .withContent({ error: error instanceof Error ? error.message : 'Unknown error' })
-                .build(),
-        );
+/** `POST /api/stream-ticket { reviewId }`: a 60-second ticket for the streaming service's `?ticket=`. */
+export const createStreamTicketHandler = handler('create stream ticket', async (req, res, userId) => {
+    const reviewId = str((req.body as { reviewId?: unknown } | undefined)?.reviewId);
+    if (!reviewId) {
+        fail(res, StatusCodes.BAD_REQUEST, 'reviewId is required');
+        return;
     }
-}
-
-export async function getReviewByIdHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
-    try {
-        const userId = req.user?.id;
-        const { id } = req.params as { id: string };
-
-        if (!userId) {
-            res.status(StatusCodes.UNAUTHORIZED).json(
-                new FailResponse.Builder().withMessage('Unauthorized').withContent({ error: 'Unauthorized' }).build(),
-            );
-            return;
-        }
-
-        if (!id) {
-            res.status(StatusCodes.BAD_REQUEST).json(
-                new FailResponse.Builder()
-                    .withMessage('Review ID required')
-                    .withContent({ error: 'Review ID required' })
-                    .build(),
-            );
-            return;
-        }
-
-        const review = await getReviewById(id, userId);
-        if (!review) {
-            res.status(StatusCodes.NOT_FOUND).json(
-                new FailResponse.Builder()
-                    .withMessage('Review not found')
-                    .withContent({ error: 'Review not found' })
-                    .build(),
-            );
-            return;
-        }
-
-        res.status(StatusCodes.OK).json(
-            new SuccessResponse.Builder().withMessage('Review fetched successfully').withContent(review).build(),
-        );
-    } catch (error) {
-        res.status(StatusCodes.INTERNAL_SERVER_ERROR).json(
-            new FailResponse.Builder()
-                .withMessage('Failed to fetch review')
-                .withContent({ error: error instanceof Error ? error.message : 'Unknown error' })
-                .build(),
-        );
+    if (!(await userOwnsReview(reviewId, userId))) {
+        fail(res, StatusCodes.NOT_FOUND, 'Review not found');
+        return;
     }
-}
+    const secret = process.env.BETTER_AUTH_SECRET;
+    if (!secret) {
+        fail(res, StatusCodes.INTERNAL_SERVER_ERROR, 'Streaming is not configured');
+        return;
+    }
+    const ticket = createStreamTicket(secret, { reviewId, userId });
+    ok(res, 'Stream ticket created', { ticket, expiresAt: new Date(Date.now() + STREAM_TICKET_TTL_MS).toISOString() });
+});

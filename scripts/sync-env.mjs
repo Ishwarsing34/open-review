@@ -11,9 +11,8 @@ const targets = [
     'apps/web',
     'apps/server',
     'packages/db',
-    'services/pr-processor',
     'services/repo-indexer',
-    'services/ai-review-worker',
+    'services/review-worker',
     'services/streaming-service',
 ];
 
