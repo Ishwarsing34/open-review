@@ -6,7 +6,30 @@ TypeScript monorepo: Express, BullMQ on Redis, Postgres with Prisma, Gemini thro
 
 **Guides:** [Using ReviewPilot](docs/USAGE.md) (for people whose pull requests it reviews) · [Run locally](#run-locally) · [Deploy](#deploy) · [Design log](docs/REDESIGN_PLAN.md)
 
-<!-- Demo: add a GIF or screenshots here (inline comments, the summary, a thread resolving after a fix, the live dashboard). -->
+## Screenshots
+
+These come from real runs: ReviewPilot reviewing [its own redesign pull request](https://github.com/Ishwarsing34/open-review/pull/6).
+
+**An inline comment on the line it is about**, with a severity, a category and a suggested fix:
+
+<img src="docs/screenshots/github-inline-comment.png" alt="ReviewPilot inline comment on a pull request diff, flagging a TypeScript bug with a suggested fix" width="720">
+
+**The summary comment**, updated in place on every push. This one is from an incremental review of a second push:
+
+<img src="docs/screenshots/github-summary.png" alt="ReviewPilot summary comment showing changes since the last review and open issues by severity" width="720">
+
+**The check run**: one warning gives a neutral result; a critical issue would fail it and can block the merge:
+
+<img src="docs/screenshots/github-check-run.png" alt="ReviewPilot check run on GitHub reporting 0 critical, 1 warning, 0 suggestions" width="900">
+
+**The dashboard.** Review history:
+
+<img src="docs/screenshots/dashboard-history.png" alt="Dashboard review history with pull request cards, statuses and open issue counts" width="900">
+
+A review's detail page: one entry per reviewed commit (full or incremental), the stage-by-stage trace streamed live while a review runs, the summary and the comments with their state:
+
+<img src="docs/screenshots/dashboard-review.png" alt="Dashboard review detail with run selector, timed trace of pipeline stages, summary and comments" width="900">
+
 
 ## What it does
 
