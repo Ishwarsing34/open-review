@@ -6,7 +6,9 @@ import { useState } from 'react';
 import { useSidebar } from '@/components/ui/sidebar';
 import { authClient } from '@/lib/auth-client';
 import { useSessionUser } from '@/lib/use-session-user';
+import { cn } from '@/lib/utils';
 import { navItemFor } from './nav-items';
+import { ThemeToggle } from './theme-toggle';
 
 export function Navbar() {
     const { toggleSidebar } = useSidebar();
@@ -16,14 +18,7 @@ export function Navbar() {
     const page = navItemFor(usePathname());
     const PageIcon = page?.icon ?? GitBranch;
     return (
-        <header
-            className="flex items-center justify-between px-4 shrink-0"
-            style={{
-                height: 52,
-                borderBottom: '1px solid #e4e4e7',
-                background: '#ffffff',
-            }}
-        >
+        <header className="flex items-center justify-between h-13 shrink-0 border-b border-border bg-card px-4">
             <div className="flex items-center gap-3">
                 <button
                     onClick={(e) => {
@@ -31,31 +26,15 @@ export function Navbar() {
                         toggleSidebar();
                     }}
                     type="button"
-                    className="flex items-center justify-center rounded"
-                    style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: '#a1a1aa',
-                        padding: 4,
-                    }}
+                    aria-label="Toggle sidebar"
+                    className="flex items-center justify-center rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                     <PanelLeft size={16} />
                 </button>
-                <div
-                    className="flex items-center justify-center rounded"
-                    style={{
-                        width: 22,
-                        height: 22,
-                        background: '#f4f4f5',
-                        border: '1px solid #e4e4e7',
-                    }}
-                >
-                    <PageIcon size={12} color="#71717a" />
+                <div className="flex size-5.5 items-center justify-center rounded border border-border bg-muted">
+                    <PageIcon size={12} className="text-muted-foreground" />
                 </div>
-                <span className="text-sm font-medium" style={{ color: '#3f3f46' }}>
-                    {page?.label ?? 'ReviewPilot'}
-                </span>
+                <span className="text-sm font-medium text-foreground">{page?.label ?? 'ReviewPilot'}</span>
             </div>
 
             <div className="flex items-center gap-1 relative">
@@ -63,30 +42,20 @@ export function Navbar() {
                     <button
                         key={i}
                         type="button"
-                        className="flex items-center justify-center rounded"
-                        style={{
-                            width: 32,
-                            height: 32,
-                            background: 'transparent',
-                            border: 'none',
-                            cursor: 'pointer',
-                            color: '#a1a1aa',
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = '#f4f4f5')}
-                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                        className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                     >
                         <Icon size={16} />
                     </button>
                 ))}
+                <ThemeToggle />
 
                 <button
-                    className="flex items-center gap-1.5 rounded px-1.5 py-1 ml-1"
+                    className={cn(
+                        'ml-1 flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-muted',
+                        dropdownOpen && 'bg-muted',
+                    )}
                     type="button"
-                    style={{
-                        background: dropdownOpen ? '#f4f4f5' : 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                    }}
+                    aria-label="Account menu"
                     onClick={(e) => {
                         e.stopPropagation();
                         setDropdownOpen(!dropdownOpen);
@@ -109,7 +78,7 @@ export function Navbar() {
                             style={{
                                 width: 26,
                                 height: 26,
-                                background: 'linear-gradient(135deg, #667eea, #764ba2)',
+                                background: 'linear-gradient(135deg, #f97316, #9a3412)',
                                 color: '#fff',
                                 flexShrink: 0,
                             }}
@@ -117,18 +86,12 @@ export function Navbar() {
                             {user?.name?.[0]?.toUpperCase() || 'U'}
                         </div>
                     )}
-                    <ChevronDown size={13} color="#a1a1aa" />
+                    <ChevronDown size={13} className="text-muted-foreground" />
                 </button>
 
                 {dropdownOpen && (
                     <div
-                        className="absolute top-10 right-0 rounded-xl overflow-hidden z-50"
-                        style={{
-                            width: 240,
-                            background: '#ffffff',
-                            border: '1px solid #e4e4e7',
-                            boxShadow: '0 16px 48px rgba(0,0,0,0.1)',
-                        }}
+                        className="absolute top-10 right-0 z-50 w-60 overflow-hidden rounded-xl border border-border bg-popover shadow-xl"
                         role="button"
                         tabIndex={0}
                         onClick={(e) => e.stopPropagation()}
@@ -138,10 +101,7 @@ export function Navbar() {
                             }
                         }}
                     >
-                        <div
-                            className="flex items-center gap-3 px-4 py-3"
-                            style={{ borderBottom: '1px solid #e4e4e7' }}
-                        >
+                        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
                             {user?.image ? (
                                 <img
                                     src={user.image}
@@ -158,7 +118,7 @@ export function Navbar() {
                                     style={{
                                         width: 36,
                                         height: 36,
-                                        background: 'linear-gradient(135deg, #667eea, #764ba2)',
+                                        background: 'linear-gradient(135deg, #f97316, #9a3412)',
                                         color: '#fff',
                                     }}
                                 >
@@ -166,32 +126,19 @@ export function Navbar() {
                                 </div>
                             )}
                             <div>
-                                <p className="text-sm font-semibold" style={{ color: '#18181b' }}>
-                                    {user?.name || 'User'}
-                                </p>
-                                <p className="text-xs" style={{ color: '#a1a1aa' }}>
-                                    {user?.email || ''}
-                                </p>
+                                <p className="text-sm font-semibold text-foreground">{user?.name || 'User'}</p>
+                                <p className="text-xs text-muted-foreground">{user?.email || ''}</p>
                             </div>
                         </div>
 
                         <button
-                            className="flex items-center gap-2.5 w-full px-4 py-3 text-sm"
+                            className="flex items-center gap-2.5 w-full px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                             type="button"
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                cursor: 'pointer',
-                                color: '#71717a',
-                                textAlign: 'left',
-                            }}
                             onClick={() => {
                                 authClient.signOut();
                                 router.push('/');
                                 setDropdownOpen(false);
                             }}
-                            onMouseEnter={(e) => (e.currentTarget.style.background = '#f4f4f5')}
-                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                         >
                             <LogOut size={14} />
                             Logout

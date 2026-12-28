@@ -30,12 +30,12 @@ const MemoizedEventDetails = memo(EventDetails);
 
 const runStatusClasses = (status: string) =>
     isRunActive(status)
-        ? 'border-amber-200 bg-amber-50 text-amber-700'
+        ? 'border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400'
         : status === 'completed'
-          ? 'border-green-200 bg-green-50 text-green-700'
+          ? 'border-green-200 dark:border-green-500/25 bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400'
           : status === 'failed'
-            ? 'border-red-200 bg-red-50 text-red-700'
-            : 'border-neutral-200 bg-neutral-100 text-neutral-500';
+            ? 'border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400'
+            : 'border-border bg-muted text-muted-foreground';
 
 const RunHistory = ({
     runs,
@@ -46,7 +46,7 @@ const RunHistory = ({
     selectedId: string | undefined;
     onSelect: (id: string) => void;
 }) => (
-    <div className="border-b border-neutral-200">
+    <div className="border-b border-border">
         <div className="flex gap-2 overflow-x-auto px-4 py-2">
             {runs.map((run) => (
                 <button
@@ -54,14 +54,12 @@ const RunHistory = ({
                     type="button"
                     onClick={() => onSelect(run.id)}
                     className={`flex shrink-0 flex-col gap-1 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                        run.id === selectedId
-                            ? 'border-neutral-800 bg-neutral-100'
-                            : 'border-neutral-200 hover:bg-neutral-100/60'
+                        run.id === selectedId ? 'border-foreground/60 bg-muted' : 'border-border hover:bg-muted/60'
                     }`}
                 >
                     <div className="flex items-center gap-2">
-                        <span className="font-medium text-black">{run.headSha.slice(0, 7)}</span>
-                        <span className="rounded border border-neutral-200 bg-white px-1.5 text-[10px] text-neutral-600">
+                        <span className="font-medium text-foreground">{run.headSha.slice(0, 7)}</span>
+                        <span className="rounded border border-border bg-card px-1.5 text-[10px] text-muted-foreground">
                             {run.kind === 'incremental' ? 'Incremental' : 'Full'}
                         </span>
                         <span
@@ -70,7 +68,7 @@ const RunHistory = ({
                             {run.status}
                         </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-neutral-500">
+                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                         <span>{timeAgo(run.createdAt)}</span>
                         {run.stats?.durationMs !== undefined && <span>{formatMs(run.stats.durationMs)}</span>}
                         {run.stats?.inlineComments !== undefined && <span>{run.stats.inlineComments} comments</span>}
@@ -149,8 +147,8 @@ export const ReviewContent = ({ id }: Props) => {
     }, []);
 
     return (
-        <div className="h-full text-neutral-300 selection:bg-orange-500/30 p-6 font-mono">
-            <div className="mx-auto max-w-7xl flex flex-col border rounded-lg border-neutral-200">
+        <div className="h-full text-muted-foreground selection:bg-orange-500/30 p-6 font-mono">
+            <div className="mx-auto max-w-7xl flex flex-col border rounded-lg border-border">
                 <MemoizedReviewHeader
                     isLoading={isLoading}
                     isLive={isConnected}
@@ -161,14 +159,14 @@ export const ReviewContent = ({ id }: Props) => {
 
                 {runs.length > 0 && <RunHistory runs={runs} selectedId={selectedRun?.id} onSelect={handleRunSelect} />}
                 {selectedRun?.status === 'failed' && selectedRun.error && (
-                    <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700 break-words">
+                    <div className="border-b border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-2 text-xs text-red-700 dark:text-red-400 break-words">
                         {selectedRun.error}
                     </div>
                 )}
 
-                <div className="grid grid-cols-2 border-b border-neutral-200">
-                    <div className="border-r border-neutral-200 flex flex-col">
-                        <div className="h-[141px] border-b border-neutral-200 flex flex-col justify-between">
+                <div className="grid grid-cols-2 border-b border-border">
+                    <div className="border-r border-border flex flex-col">
+                        <div className="h-[141px] border-b border-border flex flex-col justify-between">
                             <MemoizedReviewInfo
                                 prNumber={review?.prNumber ?? id}
                                 repositoryFullName={review?.repository?.fullName ?? 'Unknown'}
@@ -181,9 +179,9 @@ export const ReviewContent = ({ id }: Props) => {
                             <div className="px-2.5 py-2">
                                 <button
                                     type="button"
-                                    className="flex items-center gap-2 px-1.5 cursor-pointer w-fit text-black"
+                                    className="flex items-center gap-2 px-1.5 cursor-pointer w-fit text-foreground"
                                 >
-                                    <span className="text-black text-sm font-medium">Trace</span>
+                                    <span className="text-foreground text-sm font-medium">Trace</span>
                                     <ArrowDown size={14} />
                                 </button>
                             </div>
@@ -219,7 +217,7 @@ const markdownComponents: Components = {
         const isInline = !match;
 
         return isInline ? (
-            <code className="px-1.5 py-0.5 bg-neutral-100 rounded text-sm text-neutral-800 font-mono" {...props}>
+            <code className="px-1.5 py-0.5 bg-muted rounded text-sm text-foreground font-mono" {...props}>
                 {children}
             </code>
         ) : (
@@ -229,59 +227,59 @@ const markdownComponents: Components = {
         );
     },
     p({ children }) {
-        return <p className="mb-3 text-neutral-700 leading-relaxed">{children}</p>;
+        return <p className="mb-3 text-foreground/85 leading-relaxed">{children}</p>;
     },
     h1({ children }) {
-        return <h1 className="text-xl font-semibold text-neutral-900 mb-3 mt-4">{children}</h1>;
+        return <h1 className="text-xl font-semibold text-foreground mb-3 mt-4">{children}</h1>;
     },
     h2({ children }) {
-        return <h2 className="text-lg font-semibold text-neutral-900 mb-2 mt-3">{children}</h2>;
+        return <h2 className="text-lg font-semibold text-foreground mb-2 mt-3">{children}</h2>;
     },
     h3({ children }) {
-        return <h3 className="text-base font-semibold text-neutral-900 mb-2 mt-2">{children}</h3>;
+        return <h3 className="text-base font-semibold text-foreground mb-2 mt-2">{children}</h3>;
     },
     ul({ children }) {
-        return <ul className="list-disc list-inside mb-3 text-neutral-700 space-y-1">{children}</ul>;
+        return <ul className="list-disc list-inside mb-3 text-foreground/85 space-y-1">{children}</ul>;
     },
     ol({ children }) {
-        return <ol className="list-decimal list-inside mb-3 text-neutral-700 space-y-1">{children}</ol>;
+        return <ol className="list-decimal list-inside mb-3 text-foreground/85 space-y-1">{children}</ol>;
     },
     li({ children }) {
-        return <li className="text-neutral-700">{children}</li>;
+        return <li className="text-foreground/85">{children}</li>;
     },
     blockquote({ children }) {
         return (
-            <blockquote className="border-l-4 border-neutral-300 pl-4 my-3 italic text-neutral-600">
+            <blockquote className="border-l-4 border-border pl-4 my-3 italic text-muted-foreground">
                 {children}
             </blockquote>
         );
     },
     a({ href, children }) {
         return (
-            <a href={href} className="text-blue-600 hover:underline">
+            <a href={href} className="text-link hover:underline">
                 {children}
             </a>
         );
     },
     strong({ children }) {
-        return <strong className="font-semibold text-neutral-900">{children}</strong>;
+        return <strong className="font-semibold text-foreground">{children}</strong>;
     },
     table({ children }) {
         return (
             <div className="overflow-x-auto my-3">
-                <table className="w-full text-sm border-collapse border border-neutral-200">{children}</table>
+                <table className="w-full text-sm border-collapse border border-border">{children}</table>
             </div>
         );
     },
     th({ children }) {
         return (
-            <th className="border border-neutral-200 bg-neutral-50 px-2 py-1 text-left font-semibold text-neutral-900">
+            <th className="border border-border bg-background px-2 py-1 text-left font-semibold text-foreground">
                 {children}
             </th>
         );
     },
     td({ children }) {
-        return <td className="border border-neutral-200 px-2 py-1 text-neutral-700">{children}</td>;
+        return <td className="border border-border px-2 py-1 text-foreground/85">{children}</td>;
     },
     em({ children }) {
         return <em className="italic">{children}</em>;
@@ -290,9 +288,11 @@ const markdownComponents: Components = {
 
 const SeverityBadge = ({ severity }: { severity: string }) => {
     const colors: Record<string, string> = {
-        critical: 'bg-red-100 text-red-700 border-red-200',
-        warning: 'bg-amber-100 text-amber-700 border-amber-200',
-        suggestion: 'bg-blue-100 text-blue-700 border-blue-200',
+        critical: 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/25',
+        warning:
+            'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/25',
+        suggestion:
+            'bg-blue-100 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/25',
     };
     const colorClass = colors[severity.toLowerCase()] || colors.suggestion;
 
@@ -301,9 +301,10 @@ const SeverityBadge = ({ severity }: { severity: string }) => {
 
 const StateBadge = ({ state }: { state: string }) => {
     const colors: Record<string, string> = {
-        open: 'bg-neutral-100 text-neutral-700 border-neutral-200',
-        resolved: 'bg-green-100 text-green-700 border-green-200',
-        outdated: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+        open: 'bg-muted text-foreground/85 border-border',
+        resolved:
+            'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400 border-green-200 dark:border-green-500/25',
+        outdated: 'bg-muted text-muted-foreground border-border',
     };
     return (
         <span className={`px-2 py-0.5 text-xs rounded border capitalize ${colors[state] ?? colors.open}`}>{state}</span>
@@ -330,17 +331,15 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
 
     return (
         <div>
-            <div className="flex items-center gap-1 px-4 h-[41px] border-b border-neutral-200">
-                <h3 className="text-sm font-semibold text-neutral-900 mr-2">Comments</h3>
+            <div className="flex items-center gap-1 px-4 h-[41px] border-b border-border">
+                <h3 className="text-sm font-semibold text-foreground mr-2">Comments</h3>
                 {COMMENT_TABS.map((t) => (
                     <button
                         key={t}
                         type="button"
                         onClick={() => setTab(t)}
                         className={`rounded px-2 py-1 text-xs capitalize transition-colors ${
-                            tab === t
-                                ? 'bg-neutral-200/70 text-black font-medium'
-                                : 'text-neutral-500 hover:bg-neutral-100'
+                            tab === t ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-muted'
                         }`}
                     >
                         {t} ({counts[t]})
@@ -350,9 +349,9 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
             <div className="text-sm px-4 py-3 overflow-auto max-h-[400px] space-y-3">
                 {visible.length > 0 ? (
                     visible.map((comment) => (
-                        <div key={comment.id} className="border border-neutral-200 rounded p-2 bg-neutral-50">
+                        <div key={comment.id} className="border border-border rounded p-2 bg-background">
                             <div className="flex items-center justify-between gap-2 mb-2">
-                                <span className="text-xs font-mono text-neutral-600 truncate">
+                                <span className="text-xs font-mono text-muted-foreground truncate">
                                     {comment.path}:{comment.line}
                                 </span>
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -360,8 +359,8 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
                                     <StateBadge state={comment.state} />
                                 </div>
                             </div>
-                            <p className="font-medium text-neutral-900 mb-1">{comment.title}</p>
-                            <div className="text-neutral-700">
+                            <p className="font-medium text-foreground mb-1">{comment.title}</p>
+                            <div className="text-foreground/85">
                                 <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
                                     {stripMarkers(comment.body)}
                                 </ReactMarkdown>
@@ -371,7 +370,7 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
                                     href={comment.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                                    className="inline-flex items-center gap-1 text-xs text-link hover:underline"
                                 >
                                     View on GitHub <ExternalLink size={11} />
                                 </a>
@@ -379,7 +378,7 @@ const CommentsPanel = ({ comments }: { comments: ReviewCommentItem[] }) => {
                         </div>
                     ))
                 ) : (
-                    <p className="text-neutral-500">{tab === 'all' ? 'No comments yet' : `No ${tab} comments`}</p>
+                    <p className="text-muted-foreground">{tab === 'all' ? 'No comments yet' : `No ${tab} comments`}</p>
                 )}
             </div>
         </div>
@@ -396,12 +395,12 @@ const PReviewAndComments = ({ review }: PReviewAndCommentsProps) => {
     return (
         <div className="">
             <div className="grid grid-cols-2">
-                <div className="border-r border-neutral-200">
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-neutral-200">
-                        <h3 className="text-sm font-semibold text-neutral-900">PR Review</h3>
+                <div className="border-r border-border">
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-border">
+                        <h3 className="text-sm font-semibold text-foreground">PR Review</h3>
                         <Dialog>
                             <DialogTrigger>
-                                <span className="inline-flex rounded p-1 hover:bg-neutral-200/50 cursor-pointer text-black">
+                                <span className="inline-flex rounded p-1 hover:bg-muted cursor-pointer text-foreground">
                                     <Expand size={13} />
                                 </span>
                             </DialogTrigger>
@@ -433,17 +432,17 @@ const PReviewAndComments = ({ review }: PReviewAndCommentsProps) => {
 const EventListSkeleton = () => (
     <div className="flex flex-col gap-2 py-2 px-3">
         {[1, 2, 3].map((i) => (
-            <div key={i} className="h-8 bg-neutral-100 rounded animate-pulse" />
+            <div key={i} className="h-8 bg-muted rounded animate-pulse" />
         ))}
     </div>
 );
 
 const EventDetailsSkeleton = () => (
-    <div className="py-2 px-4 bg-neutral-50/30">
+    <div className="py-2 px-4 bg-muted/30">
         <div className="space-y-2">
-            <div className="h-4 bg-neutral-200 rounded w-24 animate-pulse" />
-            <div className="h-8 bg-neutral-200 rounded w-full animate-pulse" />
-            <div className="h-8 bg-neutral-200 rounded w-full animate-pulse" />
+            <div className="h-4 bg-border rounded w-24 animate-pulse" />
+            <div className="h-8 bg-border rounded w-full animate-pulse" />
+            <div className="h-8 bg-border rounded w-full animate-pulse" />
         </div>
     </div>
 );

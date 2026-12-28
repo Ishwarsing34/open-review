@@ -10,4 +10,5 @@ paths:
 - Data layer: `lib/review.ts` (types mirroring `apps/server/src/modules/review/service.ts`, `useReviewHistory` as an infinite query, `useReview`, `reviewKeys`, `isRunActive`) and `lib/github/github-repositories.ts` (connected repos with indexing status, re-index). Keep these types in sync with the server.
 - Live progress: `lib/use-review-events.ts` (see the queues-and-events rule). Never put session tokens in URLs; use `fetchStreamTicket`.
 - Env: `NEXT_PUBLIC_API_URL` (5001), `NEXT_PUBLIC_STREAMING_URL` (5002), `NEXT_PUBLIC_APP_URL`.
+- Theming: light and dark, set by the `dark` class on `<html>` (`lib/theme.ts`; saved choice, else the system). Use the tokens in `app/globals.css` (`bg-card`, `text-muted-foreground`, `text-brand`, `text-link`, …), not `neutral-*` or hex colours; tinted badges need a `dark:` variant.
 - Product name in the UI is "ReviewPilot".

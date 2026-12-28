@@ -14,30 +14,30 @@ type ReviewHeaderProps = {
 
 export const ReviewHeader = memo(({ isLoading, isLive, error, repositoryFullName, prUrl }: ReviewHeaderProps) => {
     return (
-        <div className="flex items-center justify-between border-b border-neutral-200 py-2 px-4">
+        <div className="flex items-center justify-between border-b border-border py-2 px-4">
             <div className="flex items-center gap-3">
-                <h3 className="text-black text-sm font-medium">PR Review Detail</h3>
+                <h3 className="text-foreground text-sm font-medium">PR Review Detail</h3>
                 {isLoading && (
                     <div className="flex gap-1">
-                        <div className="w-1 h-1 bg-neutral-400 rounded-full animate-bounce" />
-                        <div className="w-1 h-1 bg-neutral-400 rounded-full animate-bounce [animation-delay:0.2s]" />
-                        <div className="w-1 h-1 bg-neutral-400 rounded-full animate-bounce [animation-delay:0.4s]" />
+                        <div className="w-1 h-1 bg-muted-foreground/60 rounded-full animate-bounce" />
+                        <div className="w-1 h-1 bg-muted-foreground/60 rounded-full animate-bounce [animation-delay:0.2s]" />
+                        <div className="w-1 h-1 bg-muted-foreground/60 rounded-full animate-bounce [animation-delay:0.4s]" />
                     </div>
                 )}
                 {isLive && (
-                    <span className="flex items-center gap-1.5 text-xs text-green-700">
+                    <span className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400">
                         <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
                         Live
                     </span>
                 )}
-                {error && <span className="text-xs text-amber-700">{error}</span>}
+                {error && <span className="text-xs text-amber-700 dark:text-amber-400">{error}</span>}
             </div>
             <div className="flex items-center gap-2">
                 <Link
                     href={`https://github.com/${repositoryFullName ?? ''}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 hover:bg-neutral-200/35 transition-colors ease-in-out duration-200 border border-neutral-200 rounded-md text-black text-xs px-2 py-1.5"
+                    className="flex items-center gap-2 hover:bg-muted transition-colors ease-in-out duration-200 border border-border rounded-md text-foreground text-xs px-2 py-1.5"
                 >
                     <GitHubIcon />
                     Repository
@@ -46,7 +46,7 @@ export const ReviewHeader = memo(({ isLoading, isLive, error, repositoryFullName
                     href={prUrl ?? ''}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 transition-colors ease-in-out duration-200 border border-neutral-200 rounded-md text-white bg-black text-xs px-2 py-1.5"
+                    className="flex items-center gap-2 transition-colors ease-in-out duration-200 border border-border rounded-md text-background bg-foreground text-xs px-2 py-1.5"
                 >
                     Source Context
                     <SquareArrowOutUpRight size={12} />

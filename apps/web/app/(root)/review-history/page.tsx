@@ -113,15 +113,15 @@ const ReviewHistory = () => {
     };
 
     return (
-        <div className="min-h-screen bg-neutral-50 text-neutral-700 selection:bg-orange-500/30">
+        <div className="min-h-screen bg-background text-foreground/85 selection:bg-orange-500/30">
             <div className="px-6 py-6 w-full max-w-7xl mx-auto">
                 <div className="mb-6 w-full flex items-center gap-2">
-                    <div className="w-full border border-neutral-200 px-2 py-2 focus-within:bg-neutral-100 transition-colors ease-in-out duration-200 flex items-center gap-2 rounded-md">
+                    <div className="w-full border border-border px-2 py-2 focus-within:bg-muted transition-colors ease-in-out duration-200 flex items-center gap-2 rounded-md">
                         <label htmlFor="projects" className="cursor-pointer">
                             <Search size={14} />
                         </label>
                         <input
-                            className="w-full outline-none placeholder:text-neutral-400 text-xs font-medium border-0 bg-transparent"
+                            className="w-full outline-none placeholder:text-muted-foreground text-xs font-medium border-0 bg-transparent"
                             placeholder="Search Projects..."
                             value={searchQuery}
                             id="projects"
@@ -131,13 +131,13 @@ const ReviewHistory = () => {
 
                     <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
                         <PopoverTrigger
-                            className={`border border-neutral-200 hover:bg-neutral-100 group px-2 py-2 rounded-md transition-colors ease-in-out duration-200 ${selectedRepo || selectedStatus ? 'bg-neutral-100' : ''}`}
+                            className={`border border-border hover:bg-muted group px-2 py-2 rounded-md transition-colors ease-in-out duration-200 ${selectedRepo || selectedStatus ? 'bg-muted' : ''}`}
                         >
-                            <ListFilter className="text-neutral-800" size={17} />
+                            <ListFilter className="text-foreground" size={17} />
                         </PopoverTrigger>
 
                         <PopoverContent
-                            className="w-[280px] p-0 bg-white border-neutral-200 shadow-2xl overflow-hidden"
+                            className="w-[280px] p-0 bg-card border-border shadow-2xl overflow-hidden"
                             align="end"
                         >
                             <motion.div
@@ -168,36 +168,36 @@ const ReviewHistory = () => {
                                                 }}
                                                 className="flex flex-col py-2 w-full min-h-52"
                                             >
-                                                <div className="px-4 py-2 text-[12px] font-medium text-neutral-400 font-mono">
+                                                <div className="px-4 py-2 text-[12px] font-medium text-muted-foreground font-mono">
                                                     Filter by
                                                 </div>
                                                 <button
                                                     onClick={() => navigateTo('repos', 1)}
-                                                    className="flex items-center gap-2 px-4 py-2 hover:bg-neutral-100 font-medium font-mono transition-colors text-sm text-neutral-800"
+                                                    className="flex items-center gap-2 px-4 py-2 hover:bg-muted font-medium font-mono transition-colors text-sm text-foreground"
                                                 >
                                                     <BookMarked size={14} />
                                                     Repository
                                                 </button>
                                                 <button
                                                     onClick={() => navigateTo('status', 1)}
-                                                    className="flex items-center gap-2 px-4 py-2 hover:bg-neutral-100 font-medium font-mono transition-colors text-sm text-neutral-800"
+                                                    className="flex items-center gap-2 px-4 py-2 hover:bg-muted font-medium font-mono transition-colors text-sm text-foreground"
                                                 >
                                                     <Activity size={14} />
                                                     Status
                                                 </button>
 
-                                                <div className="h-0.5 shadow-[0px_-0.5px_0px_0px_rgba(0,0,0,0.08)_inset] bg-neutral-200 my-2" />
+                                                <div className="h-0.5 shadow-[0px_-0.5px_0px_0px_rgba(0,0,0,0.08)_inset] bg-border my-2" />
 
-                                                <div className="px-4 py-2 text-[12px] font-medium text-neutral-400 font-mono">
+                                                <div className="px-4 py-2 text-[12px] font-medium text-muted-foreground font-mono">
                                                     Sort by
                                                 </div>
                                                 <button
                                                     onClick={() => setSortBy(sortBy === 'name' ? null : 'name')}
-                                                    className="flex items-center justify-between w-full px-4 py-2 hover:bg-neutral-100 transition-colors text-sm text-neutral-800 font-medium font-mono"
+                                                    className="flex items-center justify-between w-full px-4 py-2 hover:bg-muted transition-colors text-sm text-foreground font-medium font-mono"
                                                 >
                                                     <span className="tracking-wider">Name</span>
                                                     {sortBy === 'name' && (
-                                                        <Check size={16} className="text-neutral-800" />
+                                                        <Check size={16} className="text-foreground" />
                                                     )}
                                                 </button>
                                             </motion.div>
@@ -223,10 +223,10 @@ const ReviewHistory = () => {
                                                 }}
                                                 className="flex flex-col h-[350px] w-full"
                                             >
-                                                <div className="px-2 py-1 border-b border-neutral-200 flex items-center gap-1">
+                                                <div className="px-2 py-1 border-b border-border flex items-center gap-1">
                                                     <button
                                                         onClick={() => navigateTo('main', -1)}
-                                                        className="p-1 hover:bg-neutral-100 rounded text-neutral-400 mt-0.5"
+                                                        className="p-1 hover:bg-muted rounded text-muted-foreground mt-0.5"
                                                     >
                                                         <ChevronLeft size={16} />
                                                     </button>
@@ -237,7 +237,7 @@ const ReviewHistory = () => {
                                                                 value={repoSearchQuery}
                                                                 onChange={(e) => setRepoSearchQuery(e.target.value)}
                                                                 placeholder="Search..."
-                                                                className="w-full text-neutral-800 bg-transparent placeholder:text-neutral-400 font-mono text-xs outline-none"
+                                                                className="w-full text-foreground bg-transparent placeholder:text-muted-foreground font-mono text-xs outline-none"
                                                             />
                                                         </div>
                                                     </div>
@@ -249,7 +249,7 @@ const ReviewHistory = () => {
                                                             <button
                                                                 key={repo.filterBy}
                                                                 onClick={() => handleRepoSelect(repo.filterBy)}
-                                                                className={`w-full flex items-center gap-3 px-4 py-2 text-xs text-neutral-800 font-mono hover:bg-neutral-100 transition-colors ${selectedRepo === repo.filterBy ? 'bg-neutral-100' : ''}`}
+                                                                className={`w-full flex items-center gap-3 px-4 py-2 text-xs text-foreground font-mono hover:bg-muted transition-colors ${selectedRepo === repo.filterBy ? 'bg-muted' : ''}`}
                                                             >
                                                                 <svg
                                                                     width="16"
@@ -263,12 +263,12 @@ const ReviewHistory = () => {
                                                                     {repo.display}
                                                                 </span>
                                                                 {selectedRepo === repo.filterBy && (
-                                                                    <Check size={14} className="text-neutral-800" />
+                                                                    <Check size={14} className="text-foreground" />
                                                                 )}
                                                             </button>
                                                         ))
                                                     ) : (
-                                                        <div className="p-4 text-center text-xs text-neutral-400 font-mono">
+                                                        <div className="p-4 text-center text-xs text-muted-foreground font-mono">
                                                             No repositories found
                                                         </div>
                                                     )}
@@ -296,14 +296,14 @@ const ReviewHistory = () => {
                                                 }}
                                                 className="flex flex-col w-full"
                                             >
-                                                <div className="px-2 py-2 border-b border-neutral-200 flex items-center gap-2">
+                                                <div className="px-2 py-2 border-b border-border flex items-center gap-2">
                                                     <button
                                                         onClick={() => navigateTo('main', -1)}
-                                                        className="p-1 hover:bg-neutral-100 rounded text-neutral-400"
+                                                        className="p-1 hover:bg-muted rounded text-muted-foreground"
                                                     >
                                                         <ChevronLeft size={16} />
                                                     </button>
-                                                    <span className="text-neutral-800 font-mono text-xs font-bold tracking-tight">
+                                                    <span className="text-foreground font-mono text-xs font-bold tracking-tight">
                                                         Status
                                                     </span>
                                                 </div>
@@ -313,7 +313,7 @@ const ReviewHistory = () => {
                                                         <button
                                                             key={status}
                                                             onClick={() => handleStatusSelect(status)}
-                                                            className={`w-full flex items-center justify-between px-4 py-2.5 text-xs text-neutral-800 font-mono hover:bg-neutral-100 transition-colors ${selectedStatus === status ? 'bg-neutral-100' : ''}`}
+                                                            className={`w-full flex items-center justify-between px-4 py-2.5 text-xs text-foreground font-mono hover:bg-muted transition-colors ${selectedStatus === status ? 'bg-muted' : ''}`}
                                                         >
                                                             <div className="flex items-center gap-3 capitalize">
                                                                 <div
@@ -323,14 +323,14 @@ const ReviewHistory = () => {
                                                                             : status === 'in progress'
                                                                               ? 'bg-amber-500'
                                                                               : status === 'superseded'
-                                                                                ? 'bg-neutral-400'
+                                                                                ? 'bg-muted-foreground/60'
                                                                                 : 'bg-red-500'
                                                                     }`}
                                                                 />
                                                                 {status}
                                                             </div>
                                                             {selectedStatus === status && (
-                                                                <Check size={14} className="text-neutral-800" />
+                                                                <Check size={14} className="text-foreground" />
                                                             )}
                                                         </button>
                                                     ))}
@@ -345,11 +345,11 @@ const ReviewHistory = () => {
                 </div>
                 {/* ... (rest of the code remains the same) */}
                 {isLoading ? (
-                    <div className="py-20 text-center font-mono text-xs text-neutral-400 tracking-[0.2em] animate-pulse">
+                    <div className="py-20 text-center font-mono text-xs text-muted-foreground tracking-[0.2em] animate-pulse">
                         LOADING_DATA...
                     </div>
                 ) : filteredReviews.length === 0 ? (
-                    <div className="py-20 text-center font-mono text-xs text-neutral-400 tracking-[0.2em]">
+                    <div className="py-20 text-center font-mono text-xs text-muted-foreground tracking-[0.2em]">
                         NO_REVIEWS_FOUND
                     </div>
                 ) : (
@@ -365,7 +365,7 @@ const ReviewHistory = () => {
                                     type="button"
                                     onClick={() => fetchNextPage()}
                                     disabled={isFetchingNextPage}
-                                    className="flex items-center gap-2 border border-neutral-200 bg-white hover:bg-neutral-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors rounded-md px-4 py-2 text-xs font-mono font-medium text-neutral-800"
+                                    className="flex items-center gap-2 border border-border bg-card hover:bg-muted disabled:opacity-60 disabled:cursor-not-allowed transition-colors rounded-md px-4 py-2 text-xs font-mono font-medium text-foreground"
                                 >
                                     {isFetchingNextPage && <Loader2 size={14} className="animate-spin" />}
                                     Load more

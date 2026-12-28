@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-export function useCssFallback(
+/** Keeps the reveal below the headline, so the text stays readable. Fraction of the section height. */
+const MIN_Y = 0.74;
+
+/** Reveals the overlay in a soft circle that follows the pointer across the lower part of the section. */
+export function useHoverReveal(
     sectionRef: React.RefObject<HTMLDivElement | null>,
     overlayRef: React.RefObject<HTMLDivElement | null>,
 ) {
@@ -20,7 +24,7 @@ export function useCssFallback(
         const observer = new ResizeObserver((entries) => {
             const rect = entries[0]?.contentRect;
             if (rect && rect.height > 0 && !isHover.current) {
-                maskYRef.current = rect.height / 2;
+                maskYRef.current = rect.height * MIN_Y;
                 initializedRef.current = true;
             }
         });
@@ -36,7 +40,7 @@ export function useCssFallback(
             const overlay = overlayRef.current;
             if (overlay) {
                 const { x } = mouseRef.current;
-                const mask = `radial-gradient(ellipse 65% 60% at ${x}px ${maskYRef.current}px, black 0%, black 40%, transparent 100%)`;
+                const mask = `radial-gradient(ellipse 34% 36% at ${x}px ${maskYRef.current}px, black 0%, black 40%, transparent 100%)`;
                 overlay.style.opacity = String(revealRef.current);
                 overlay.style.webkitMaskImage = mask;
                 overlay.style.maskImage = mask;
@@ -61,16 +65,14 @@ export function useCssFallback(
             const r = sectionRef.current?.getBoundingClientRect();
             if (!r) return;
             const y = e.clientY - r.top;
-            const centerY = r.height / 2;
+            const minY = r.height * MIN_Y;
 
             if (!initializedRef.current) {
-                maskYRef.current = centerY;
+                maskYRef.current = minY;
                 initializedRef.current = true;
             }
 
-            if (y >= centerY) {
-                maskYRef.current = y;
-            }
+            maskYRef.current = Math.max(y, minY);
 
             mouseRef.current = { x: e.clientX - r.left, y };
             startRef.current();

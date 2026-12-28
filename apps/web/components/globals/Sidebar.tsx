@@ -17,51 +17,25 @@ import { useSessionUser } from '@/lib/use-session-user';
 import { cn } from '@/lib/utils';
 import { navItems } from './nav-items';
 
-const lightVars = {
-    '--sidebar-background': '0 0% 100%',
-    '--sidebar-foreground': '240 5.9% 10%',
-    '--sidebar-border': '240 5.9% 89.8%',
-    '--sidebar-accent': '240 4.8% 95.9%',
-    '--sidebar-accent-foreground': '240 5.9% 10%',
-    '--sidebar-primary': '240 5.9% 10%',
-    '--sidebar-primary-foreground': '0 0% 100%',
-    '--sidebar-ring': '217.2 91.2% 59.8%',
-} as React.CSSProperties;
-
 export function Sidebar() {
     const pathname = usePathname();
     const { state } = useSidebar();
     const user = useSessionUser();
 
     return (
-        <ShadcnSidebar collapsible="icon" style={lightVars}>
+        <ShadcnSidebar collapsible="icon">
             <SidebarHeader
-                className={cn('border-b border-[#e4e4e7] px-3', {
+                className={cn('h-13 justify-center border-b border-sidebar-border px-3', {
                     'px-2': state !== 'expanded',
                 })}
-                style={{ height: 52, justifyContent: 'center' }}
             >
                 <div className="flex items-center gap-2 overflow-hidden">
-                    <div
-                        className="shrink-0 flex items-center justify-center"
-                        style={{
-                            width: 28,
-                            height: 28,
-                            background: '#ff6240',
-                            borderRadius: 6,
-                            fontSize: 13,
-                            fontWeight: 700,
-                            color: '#fff',
-                        }}
-                    >
-                        AI
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-orange-500 text-[13px] font-bold text-black">
+                        RP
                     </div>
 
                     {state === 'expanded' && (
-                        <span
-                            className="flex-1 text-sm font-semibold truncate group-data-[collapsible=icon]:hidden"
-                            style={{ color: '#18181b' }}
-                        >
+                        <span className="flex-1 truncate text-sm font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                             {user?.name}
                         </span>
                     )}
@@ -78,12 +52,10 @@ export function Sidebar() {
                                     render={<Link href={`/${route}`} />}
                                     isActive={active}
                                     tooltip={label}
-                                    className="mb-0.5 rounded-md transition-all"
-                                    style={{
-                                        background: active ? '#f4f4f5' : 'transparent',
-                                        color: active ? '#18181b' : '#71717a',
-                                        fontWeight: active ? 500 : 400,
-                                    }}
+                                    className={cn(
+                                        'mb-0.5 rounded-md transition-all',
+                                        active ? 'font-medium [&_svg]:text-brand' : 'text-muted-foreground',
+                                    )}
                                 >
                                     <Icon size={15} style={{ flexShrink: 0 }} />
                                     <span>{label}</span>
@@ -96,22 +68,18 @@ export function Sidebar() {
 
             {state === 'expanded' && (
                 <SidebarFooter className="px-3 pb-3">
-                    <div
-                        className="rounded-lg p-3 group-data-[collapsible=icon]:hidden"
-                        style={{ background: '#fafafa', border: '1px solid #e4e4e7' }}
-                    >
+                    <div className="rounded-lg border border-sidebar-border bg-card p-3 group-data-[collapsible=icon]:hidden">
                         <div className="flex items-start gap-2">
-                            <Rocket size={14} style={{ color: '#ff6240', marginTop: 1, flexShrink: 0 }} />
+                            <Rocket size={14} className="mt-px shrink-0 text-brand" />
                             <div>
-                                <p className="text-xs mb-1 line-clamp-1" style={{ color: '#3f3f46' }}>
-                                    Get started with{' '}
-                                    <span style={{ color: '#ff6240', fontWeight: 600 }}>AI Review</span>
+                                <p className="text-xs mb-1 line-clamp-1 text-foreground">
+                                    Get started with <span className="font-semibold text-brand">AI Review</span>
                                 </p>
-                                <p className="text-xs line-clamp-2" style={{ color: '#a1a1aa' }}>
-                                    <span style={{ color: '#71717a' }}>Up Next:</span> Checkout your first AI review
+                                <p className="text-xs line-clamp-2 text-muted-foreground">
+                                    <span className="text-foreground/80">Up Next:</span> Checkout your first AI review
                                 </p>
                             </div>
-                            <ChevronRight size={13} style={{ color: '#a1a1aa', marginTop: 1, flexShrink: 0 }} />
+                            <ChevronRight size={13} className="mt-px shrink-0 text-muted-foreground" />
                         </div>
                     </div>
                 </SidebarFooter>
