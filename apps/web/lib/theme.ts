@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { DARK_QUERY, STORAGE_KEY } from './theme-script';
+import { STORAGE_KEY } from './theme-script';
 
 export type Theme = 'light' | 'dark';
 
@@ -31,19 +31,15 @@ export function setTheme(theme: Theme) {
 }
 
 function subscribe(onChange: () => void) {
-    const media = window.matchMedia(DARK_QUERY);
-    // Follow the system until the user picks a theme, and follow picks made in other tabs.
-    const sync = () => applyTheme(savedTheme() ?? (media.matches ? 'dark' : 'light'));
+    // Follow picks made in other tabs.
     const onStorage = (e: StorageEvent) => {
-        if (e.key === STORAGE_KEY) sync();
+        if (e.key === STORAGE_KEY) applyTheme(savedTheme() ?? 'light');
     };
     window.addEventListener(CHANGE_EVENT, onChange);
     window.addEventListener('storage', onStorage);
-    media.addEventListener('change', sync);
     return () => {
         window.removeEventListener(CHANGE_EVENT, onChange);
         window.removeEventListener('storage', onStorage);
-        media.removeEventListener('change', sync);
     };
 }
 
