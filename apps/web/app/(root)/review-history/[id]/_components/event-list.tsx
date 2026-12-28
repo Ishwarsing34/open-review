@@ -13,11 +13,11 @@ type EventListProps = {
 
 export const EventList = memo(({ events, isLoading, selectedSeq, onEventSelect }: EventListProps) => {
     if (isLoading && events.length === 0) {
-        return <div className="py-4 text-center text-xs text-neutral-400">Initializing stream...</div>;
+        return <div className="py-4 text-center text-xs text-muted-foreground">Initializing stream...</div>;
     }
 
     if (events.length === 0) {
-        return <div className="py-4 text-center text-xs text-neutral-400">No events for this run yet</div>;
+        return <div className="py-4 text-center text-xs text-muted-foreground">No events for this run yet</div>;
     }
 
     return (
@@ -26,9 +26,9 @@ export const EventList = memo(({ events, isLoading, selectedSeq, onEventSelect }
                 <div
                     key={event.seq}
                     onClick={() => onEventSelect(event)}
-                    className={`flex items-center gap-2 hover:bg-neutral-300/30 rounded-lg w-full p-1 transition-colors ease-in-out duration-200 group cursor-pointer ${selectedSeq === event.seq ? 'bg-neutral-300/30' : ''}`}
+                    className={`flex items-center gap-2 hover:bg-muted rounded-lg w-full p-1 transition-colors ease-in-out duration-200 group cursor-pointer ${selectedSeq === event.seq ? 'bg-muted' : ''}`}
                 >
-                    <div className="text-black rounded-md flex w-52 items-center gap-1 p-1.5 bg-neutral-50 border border-neutral-200 shrink-0">
+                    <div className="text-foreground rounded-md flex w-52 items-center gap-1 p-1.5 bg-background border border-border shrink-0">
                         <Terminal size={12} />
                         <span className="text-xs font-medium truncate" title={event.message}>
                             {eventLabel(event.type)}

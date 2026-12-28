@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    --color-brand: var(--brand);
+    --color-link: var(--link);
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --font-sans: var(--font-geist-sans);
@@ -52,72 +54,78 @@ button {
 }
 
 :root {
-    --background: oklch(0.99 0.004 280);
-    --foreground: oklch(0.2 0.03 280);
+    color-scheme: light;
+    --brand: oklch(0.553 0.195 38.4); /* orange that stays readable as small text */
+    --link: oklch(0.546 0.245 262.9);
+    --background: oklch(0.985 0.003 70);
+    --foreground: oklch(0.2 0.01 60);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.2 0.03 280);
+    --card-foreground: oklch(0.2 0.01 60);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.2 0.03 280);
-    --primary: oklch(0.52 0.22 277);
-    --primary-foreground: oklch(0.99 0.01 280);
-    --secondary: oklch(0.95 0.025 280);
-    --secondary-foreground: oklch(0.35 0.12 277);
-    --muted: oklch(0.96 0.01 280);
-    --muted-foreground: oklch(0.52 0.03 280);
-    --accent: oklch(0.94 0.04 300);
-    --accent-foreground: oklch(0.38 0.15 300);
+    --popover-foreground: oklch(0.2 0.01 60);
+    --primary: oklch(0.705 0.213 47.6);
+    --primary-foreground: oklch(0.17 0.02 50);
+    --secondary: oklch(0.955 0.006 70);
+    --secondary-foreground: oklch(0.3 0.015 60);
+    --muted: oklch(0.96 0.005 70);
+    --muted-foreground: oklch(0.5 0.012 60);
+    --accent: oklch(0.93 0.01 70);
+    --accent-foreground: oklch(0.25 0.015 60);
     --destructive: oklch(0.6 0.22 25);
-    --border: oklch(0.91 0.015 280);
-    --input: oklch(0.91 0.015 280);
-    --ring: oklch(0.6 0.2 277);
-    --chart-1: oklch(0.75 0.14 277);
+    --border: oklch(0.905 0.008 70);
+    --input: oklch(0.905 0.008 70);
+    --ring: oklch(0.705 0.213 47.6);
+    --chart-1: oklch(0.705 0.213 47.6);
     --chart-2: oklch(0.62 0.2 277);
     --chart-3: oklch(0.65 0.2 300);
     --chart-4: oklch(0.7 0.15 190);
     --chart-5: oklch(0.75 0.16 75);
     --radius: 0.75rem;
-    --sidebar: oklch(0.975 0.008 280);
-    --sidebar-foreground: oklch(0.2 0.03 280);
-    --sidebar-primary: oklch(0.52 0.22 277);
-    --sidebar-primary-foreground: oklch(0.99 0.01 280);
-    --sidebar-accent: oklch(0.94 0.03 280);
-    --sidebar-accent-foreground: oklch(0.35 0.12 277);
-    --sidebar-border: oklch(0.91 0.015 280);
-    --sidebar-ring: oklch(0.6 0.2 277);
+    --sidebar: oklch(0.975 0.004 70);
+    --sidebar-foreground: oklch(0.2 0.01 60);
+    --sidebar-primary: oklch(0.705 0.213 47.6);
+    --sidebar-primary-foreground: oklch(0.17 0.02 50);
+    --sidebar-accent: oklch(0.93 0.01 70);
+    --sidebar-accent-foreground: oklch(0.25 0.015 60);
+    --sidebar-border: oklch(0.905 0.008 70);
+    --sidebar-ring: oklch(0.705 0.213 47.6);
 }
 
 .dark {
-    --background: oklch(0.16 0.02 280);
-    --foreground: oklch(0.96 0.01 280);
-    --card: oklch(0.2 0.025 280);
-    --card-foreground: oklch(0.96 0.01 280);
-    --popover: oklch(0.2 0.025 280);
-    --popover-foreground: oklch(0.96 0.01 280);
-    --primary: oklch(0.68 0.18 277);
-    --primary-foreground: oklch(0.15 0.03 280);
-    --secondary: oklch(0.27 0.04 280);
-    --secondary-foreground: oklch(0.9 0.04 280);
-    --muted: oklch(0.25 0.025 280);
-    --muted-foreground: oklch(0.7 0.03 280);
-    --accent: oklch(0.3 0.06 300);
-    --accent-foreground: oklch(0.92 0.05 300);
+    color-scheme: dark;
+    --brand: oklch(0.705 0.213 47.6); /* orange that stays readable as small text */
+    --link: oklch(0.707 0.165 254.6);
+    --background: oklch(0.155 0.005 60);
+    --foreground: oklch(0.96 0.004 70);
+    --card: oklch(0.19 0.006 60);
+    --card-foreground: oklch(0.96 0.004 70);
+    --popover: oklch(0.205 0.006 60);
+    --popover-foreground: oklch(0.96 0.004 70);
+    --primary: oklch(0.705 0.213 47.6);
+    --primary-foreground: oklch(0.17 0.02 50);
+    --secondary: oklch(0.27 0.008 60);
+    --secondary-foreground: oklch(0.92 0.005 70);
+    --muted: oklch(0.24 0.007 60);
+    --muted-foreground: oklch(0.7 0.01 70);
+    --accent: oklch(0.3 0.01 60);
+    --accent-foreground: oklch(0.96 0.004 70);
     --destructive: oklch(0.7 0.19 22);
-    --border: oklch(1 0 0 / 9%);
-    --input: oklch(1 0 0 / 14%);
-    --ring: oklch(0.68 0.18 277);
-    --chart-1: oklch(0.75 0.14 277);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.705 0.213 47.6);
+    --chart-1: oklch(0.705 0.213 47.6);
     --chart-2: oklch(0.62 0.2 277);
     --chart-3: oklch(0.65 0.2 300);
     --chart-4: oklch(0.7 0.15 190);
     --chart-5: oklch(0.75 0.16 75);
-    --sidebar: oklch(0.18 0.022 280);
-    --sidebar-foreground: oklch(0.96 0.01 280);
-    --sidebar-primary: oklch(0.68 0.18 277);
-    --sidebar-primary-foreground: oklch(0.15 0.03 280);
-    --sidebar-accent: oklch(0.27 0.04 280);
-    --sidebar-accent-foreground: oklch(0.96 0.01 280);
-    --sidebar-border: oklch(1 0 0 / 9%);
-    --sidebar-ring: oklch(0.68 0.18 277);
+    --sidebar: oklch(0.17 0.005 60);
+    --sidebar-foreground: oklch(0.96 0.004 70);
+    --sidebar-primary: oklch(0.705 0.213 47.6);
+    --sidebar-primary-foreground: oklch(0.17 0.02 50);
+    --sidebar-accent: oklch(0.3 0.01 60);
+    --sidebar-accent-foreground: oklch(0.96 0.004 70);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.705 0.213 47.6);
 }
 
 ::-webkit-scrollbar {
@@ -131,11 +139,11 @@ button {
 
 ::-webkit-scrollbar-thumb {
     border-radius: 4px;
-    width: 3px;
+    background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    width: 3px;
+    background: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
 }
 
 @layer base {
@@ -143,7 +151,7 @@ button {
         @apply border-border outline-ring/50;
     }
     html {
-        @apply font-sans;
+        @apply font-sans scroll-smooth;
     }
     html,
     body {
@@ -153,16 +161,6 @@ button {
     body {
         @apply bg-background text-foreground;
     }
-}
-
-body {
-    background: var(--background);
-    color: var(--foreground);
-    font-family: Arial, Helvetica, sans-serif;
-}
-
-button {
-    cursor: pointer;
 }
 
 [data-sd-root] pre {

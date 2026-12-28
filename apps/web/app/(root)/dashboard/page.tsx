@@ -108,13 +108,13 @@ export default function DashboardPage() {
     const error = githubError || reviewError;
 
     return (
-        <div className="min-h-screen bg-neutral-50 p-0 text-neutral-700">
+        <div className="min-h-screen bg-background p-0 text-foreground/85">
             <div className="px-7 py-8">
                 <div className={`mb-7 transition-all duration-500 ease-out opacity-100 translate-y-0`}>
-                    <h1 className="mb-1.5 text-[22px] font-semibold tracking-wide text-neutral-900">
+                    <h1 className="mb-1.5 text-[22px] font-semibold tracking-wide text-foreground">
                         Dashboard Overview
                     </h1>
-                    <p className="font-mono text-xs text-neutral-400">
+                    <p className="font-mono text-xs text-muted-foreground">
                         Tracking your codebase activity and AI code review patterns.
                     </p>
                 </div>

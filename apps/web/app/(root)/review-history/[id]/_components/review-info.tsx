@@ -18,32 +18,32 @@ export const ReviewInfo = memo(
         return (
             <div className="flex flex-wrap py-2 px-4 gap-y-2 gap-x-6 pb-2">
                 <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-600">PR No.</span>
-                    <span className="text-black text-sm font-medium truncate max-w-30">{prNumber}</span>
+                    <span className="text-xs font-medium text-muted-foreground">PR No.</span>
+                    <span className="text-foreground text-sm font-medium truncate max-w-30">{prNumber}</span>
                 </div>
                 <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-600">APP</span>
+                    <span className="text-xs font-medium text-muted-foreground">APP</span>
                     <Link
                         href={prUrl ?? ''}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-black"
+                        className="flex items-center gap-1 text-foreground"
                     >
                         <GitHubIcon />
-                        <span className="text-sm font-medium text-blue-400">{repositoryFullName}</span>
+                        <span className="text-sm font-medium text-link">{repositoryFullName}</span>
                     </Link>
                 </div>
                 <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-600">Duration</span>
-                    <span className="text-black text-sm font-medium">{formatMs(totalMs)}</span>
+                    <span className="text-xs font-medium text-muted-foreground">Duration</span>
+                    <span className="text-foreground text-sm font-medium">{formatMs(totalMs)}</span>
                 </div>
                 <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-600">Queued at</span>
-                    <span className="text-black text-sm font-medium">{formatDate(queuedAt)}</span>
+                    <span className="text-xs font-medium text-muted-foreground">Queued at</span>
+                    <span className="text-foreground text-sm font-medium">{formatDate(queuedAt)}</span>
                 </div>
                 <div className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-600">Started at</span>
-                    <span className="text-black text-sm font-medium">{formatDate(startedAt)}</span>
+                    <span className="text-xs font-medium text-muted-foreground">Started at</span>
+                    <span className="text-foreground text-sm font-medium">{formatDate(startedAt)}</span>
                 </div>
             </div>
         );

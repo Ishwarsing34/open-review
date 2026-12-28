@@ -75,12 +75,12 @@ function IndexingChip({ repo, now }: { repo: ConnectedRepository; now: number })
     }
 
     const tones = {
-        green: 'bg-green-50 text-green-700 border-green-200',
-        amber: 'bg-amber-50 text-amber-700 border-amber-200',
-        red: 'bg-red-50 text-red-700 border-red-200',
-        grey: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+        green: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400 border-green-200 dark:border-green-500/25',
+        amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/25',
+        red: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/25',
+        grey: 'bg-muted text-muted-foreground border-border',
     };
-    const dots = { green: 'bg-green-500', amber: 'bg-amber-500', red: 'bg-red-500', grey: 'bg-neutral-400' };
+    const dots = { green: 'bg-green-500', amber: 'bg-amber-500', red: 'bg-red-500', grey: 'bg-muted-foreground/60' };
 
     return (
         <span
@@ -108,13 +108,14 @@ function ReindexButton({ repo }: { repo: ConnectedRepository }) {
                 type="button"
                 disabled={disabled}
                 onClick={() => mutation.mutate()}
-                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors hover:bg-neutral-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ border: '1px solid #e4e4e7', background: '#ffffff', color: '#18181b', cursor: 'pointer' }}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs border border-border bg-card text-foreground transition-colors hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
             >
                 {mutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
                 Re-index
             </button>
-            {mutation.isError && <span className="text-[11px] text-red-600">{mutation.error.message}</span>}
+            {mutation.isError && (
+                <span className="text-[11px] text-red-600 dark:text-red-400">{mutation.error.message}</span>
+            )}
         </div>
     );
 }
@@ -168,14 +169,13 @@ export function DashboardContent() {
 
     const sortIcon = (k: SortKey) =>
         sortKey !== k ? (
-            <ArrowUpDown size={12} color="#a1a1aa" />
+            <ArrowUpDown size={12} className="text-muted-foreground" />
         ) : sortDir === 'asc' ? (
-            <ArrowUp size={12} color="#52525b" />
+            <ArrowUp size={12} className="text-foreground" />
         ) : (
-            <ArrowDown size={12} color="#52525b" />
+            <ArrowDown size={12} className="text-foreground" />
         );
 
-    const headerButtonStyle = { background: 'transparent', border: 'none', cursor: 'pointer', color: '#71717a' };
     const pagerButtons = [
         { Icon: ChevronsLeft, label: 'First page', target: 1, disabled: currentPage <= 1 },
         { Icon: ChevronLeft, label: 'Previous page', target: currentPage - 1, disabled: currentPage <= 1 },
@@ -184,25 +184,13 @@ export function DashboardContent() {
     ];
 
     return (
-        <main className="flex-1 overflow-y-auto px-8 py-6" style={{ background: '#fafafa' }}>
-            <h1 className="text-2xl font-bold mb-1" style={{ color: '#18181b' }}>
-                Repositories
-            </h1>
-            <p className="text-sm mb-5" style={{ color: '#71717a' }}>
-                List of repositories accessible to ReviewPilot.
-            </p>
+        <main className="flex-1 overflow-y-auto bg-background px-8 py-6">
+            <h1 className="text-2xl font-bold mb-1 text-foreground">Repositories</h1>
+            <p className="text-sm mb-5 text-muted-foreground">List of repositories accessible to ReviewPilot.</p>
 
             <div className="flex items-center justify-between mb-4">
-                <div
-                    className="flex items-center gap-2 rounded-lg px-3"
-                    style={{
-                        background: '#ffffff',
-                        border: '1px solid #e4e4e7',
-                        height: 38,
-                        maxWidth: 320,
-                    }}
-                >
-                    <Search size={14} color="#a1a1aa" />
+                <div className="flex items-center gap-2 h-9.5 max-w-80 rounded-lg border border-border bg-card px-3 focus-within:border-ring transition-colors">
+                    <Search size={14} className="text-muted-foreground" />
                     <input
                         placeholder="Search repositories"
                         value={search}
@@ -210,24 +198,16 @@ export function DashboardContent() {
                             setSearch(e.target.value);
                             setPage(1);
                         }}
-                        className="flex-1 bg-transparent text-sm outline-none"
-                        style={{ color: '#18181b', caretColor: '#18181b' }}
+                        className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
                     />
                 </div>
                 <AddRepositoriesButton />
             </div>
 
-            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #e4e4e7' }}>
-                <div
-                    className="flex items-center justify-between gap-6 px-4 py-2.5"
-                    style={{
-                        background: '#f4f4f5',
-                        borderBottom: '1px solid #e4e4e7',
-                    }}
-                >
+            <div className="rounded-xl overflow-hidden border border-border">
+                <div className="flex items-center justify-between gap-6 border-b border-border bg-muted px-4 py-2.5">
                     <button
-                        className="flex items-center gap-1.5 text-xs font-medium"
-                        style={headerButtonStyle}
+                        className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                         type="button"
                         onClick={() => toggleSort('name')}
                     >
@@ -235,8 +215,7 @@ export function DashboardContent() {
                         {sortIcon('name')}
                     </button>
                     <button
-                        className="flex items-center gap-1.5 text-xs font-medium"
-                        style={headerButtonStyle}
+                        className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                         type="button"
                         onClick={() => toggleSort('lastIndexed')}
                     >
@@ -247,21 +226,19 @@ export function DashboardContent() {
 
                 {isLoading ? (
                     <div className="flex items-center justify-center py-12">
-                        <div className="w-5 h-5 border-2 border-neutral-200 border-t-blue-400 rounded-full animate-spin" />
+                        <div className="w-5 h-5 border-2 border-border border-t-primary rounded-full animate-spin" />
                     </div>
                 ) : pageRepos.length > 0 ? (
                     pageRepos.map((r) => (
                         <div
                             key={r.id}
-                            className="flex items-center justify-between gap-4 px-4 py-3 transition-colors bg-white hover:bg-[#fafafa]"
-                            style={{ borderBottom: '1px solid #f4f4f5' }}
+                            className="flex items-center justify-between gap-4 px-4 py-3 transition-colors bg-card hover:bg-muted/50 border-b border-border last:border-b-0"
                         >
                             <div className="flex flex-1 min-w-0 flex-col gap-1.5">
                                 <Link
                                     href={`/review-history?repo=${encodeURIComponent(r.name)}`}
                                     title="View reviews for this repository"
-                                    className="text-sm font-medium hover:underline truncate"
-                                    style={{ color: '#2563eb' }}
+                                    className="text-sm font-medium hover:underline truncate text-link"
                                 >
                                     {r.fullName}
                                 </Link>
@@ -274,21 +251,20 @@ export function DashboardContent() {
                                 href={r.url ?? `https://github.com/${r.fullName}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="flex items-center gap-1 text-xs hover:underline"
-                                style={{ color: '#71717a' }}
+                                className="flex items-center gap-1 text-xs text-muted-foreground hover:underline"
                             >
                                 GitHub <ExternalLink size={12} />
                             </a>
                         </div>
                     ))
                 ) : (
-                    <div className="flex items-center justify-center py-12 bg-white" style={{ color: '#a1a1aa' }}>
+                    <div className="flex items-center justify-center py-12 bg-card text-muted-foreground">
                         <span>{search ? 'No repositories match your search' : 'No connected repositories'}</span>
                     </div>
                 )}
             </div>
 
-            <div className="flex items-center justify-end gap-3 mt-3" style={{ color: '#71717a', fontSize: 13 }}>
+            <div className="flex items-center justify-end gap-3 mt-3 text-[13px] text-muted-foreground">
                 <div className="flex items-center gap-2">
                     <label htmlFor="rows-per-page">Rows per page</label>
                     <select
@@ -298,13 +274,7 @@ export function DashboardContent() {
                             setRowsPerPage(Number(e.target.value));
                             setPage(1);
                         }}
-                        className="rounded px-2 py-1 outline-none"
-                        style={{
-                            background: '#ffffff',
-                            border: '1px solid #e4e4e7',
-                            color: '#18181b',
-                            cursor: 'pointer',
-                        }}
+                        className="rounded cursor-pointer border border-border bg-card px-2 py-1 text-foreground outline-none"
                     >
                         {PAGE_SIZES.map((n) => (
                             <option key={n} value={n}>
@@ -313,7 +283,7 @@ export function DashboardContent() {
                         ))}
                     </select>
                 </div>
-                <span style={{ color: '#71717a' }}>
+                <span>
                     Page {currentPage} of {totalPages}
                 </span>
                 <div className="flex items-center gap-0.5">
@@ -324,15 +294,7 @@ export function DashboardContent() {
                             aria-label={label}
                             disabled={disabled}
                             onClick={() => setPage(target)}
-                            className="flex items-center justify-center rounded disabled:opacity-40 disabled:cursor-not-allowed"
-                            style={{
-                                width: 26,
-                                height: 26,
-                                background: 'transparent',
-                                border: 'none',
-                                cursor: disabled ? 'not-allowed' : 'pointer',
-                                color: '#71717a',
-                            }}
+                            className="flex items-center justify-center size-6.5 rounded hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                             <Icon size={14} />
                         </button>
